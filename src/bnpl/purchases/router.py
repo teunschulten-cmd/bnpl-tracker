@@ -105,15 +105,7 @@ def _from_row(row: PurchaseRow) -> Purchase:
     )
 
 
-def session_dep():
-    session = get_session()
-    try:
-        yield session
-    finally:
-        session.close()
-
-
-SessionDep = Annotated[Session, Depends(session_dep)]
+SessionDep = Annotated[Session, Depends(get_session)]
 
 
 @router.post("/", status_code=201, response_model=PurchaseOut)
