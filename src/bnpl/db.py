@@ -61,7 +61,7 @@ def enable_foreign_keys(dbapi_connection, connection_record):
 # Each module adds its table module here as it lands, for example
 # "bnpl.purchases.tables". create_tables imports them so Base.metadata
 # includes every table before it is created.
-MODULE_TABLES = ("bnpl.purchases.tables",)
+MODULE_TABLES = ("bnpl.purchases.tables", "bnpl.schedule.tables")
 
 
 def import_module_tables() -> None:
