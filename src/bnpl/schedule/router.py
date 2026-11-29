@@ -7,7 +7,6 @@ payment to the database. GET /api/schedule/ lists the payments already stored.
 Amounts in the JSON are decimal strings, for example "25.00", never floats.
 """
 
-from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal
 from typing import Annotated
@@ -22,13 +21,7 @@ from bnpl.schedule.service import list_payments, record_payment
 router = APIRouter(prefix="/api/schedule", tags=["schedule"])
 
 
-def _session() -> Iterator[Session]:
-    """One session per request, closed when the response is sent."""
-    with get_session() as session:
-        yield session
-
-
-SessionDep = Annotated[Session, Depends(_session)]
+SessionDep = Annotated[Session, Depends(get_session)]
 
 
 class PaymentIn(BaseModel):
