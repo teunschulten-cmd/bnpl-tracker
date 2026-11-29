@@ -14,7 +14,7 @@ from bnpl.db import create_tables, import_module_if_present
 
 # Each module adds its router module here as it lands, for example
 # "bnpl.purchases.router". The module must expose `router`.
-MODULE_ROUTERS = ("bnpl.purchases.router",)
+MODULE_ROUTERS = ("bnpl.purchases.router", "bnpl.schedule.router")
 
 
 @asynccontextmanager
