@@ -5,9 +5,11 @@ and read and write through a session. The full data model and schema belong
 to Justin Van Vuren (shared job: models and database).
 """
 
-import importlib
+import importlib.util
 import os
+from collections.abc import Iterator
 from decimal import Decimal
+from types import ModuleType
 
 from sqlalchemy import Integer, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session
@@ -64,13 +66,47 @@ def enable_foreign_keys(dbapi_connection, connection_record):
 MODULE_TABLES = ("bnpl.purchases.tables",)
 
 
+def _names_the_missing_module(name: str, error: ModuleNotFoundError) -> bool:
+    """True when `error` means `name` itself does not exist yet.
+
+    The missing name is `name`, or a parent of it (`bnpl.schedule` while
+    importing `bnpl.schedule.tables`). An import error inside a module that
+    does exist names the typo, not `name`.
+    """
+    missing = error.name
+    if not isinstance(missing, str):
+        return False
+    return name == missing or name.startswith(f"{missing}.")
+
+
+def import_module_if_present(name: str) -> ModuleType | None:
+    """Import `name`, or return None if that module has not been written yet.
+
+    Finding the module and running it are separate steps. A module that is
+    not there yet is skipped, so the other modules can still start. If the
+    module is there and importing it fails, for example because of a typo in
+    its imports, the error is raised. Swallowing that error would drop the
+    module's table or router with no message.
+    """
+    try:
+        spec = importlib.util.find_spec(name)
+    except ModuleNotFoundError as error:
+        if _names_the_missing_module(name, error):
+            return None
+        raise
+    if spec is None:
+        return None
+    return importlib.import_module(name)
+
+
 def import_module_tables() -> None:
-    """Import each module's tables so they are registered on Base."""
+    """Import each module's tables so they are registered on Base.
+
+    A module that has not been written yet is skipped. Any other import
+    error is raised.
+    """
     for name in MODULE_TABLES:
-        try:
-            importlib.import_module(name)
-        except ModuleNotFoundError:
-            continue
+        import_module_if_present(name)
 
 
 def create_tables() -> None:
@@ -79,5 +115,11 @@ def create_tables() -> None:
     Base.metadata.create_all(engine)
 
 
-def get_session() -> Session:
-    return Session(engine)
+def get_session() -> Iterator[Session]:
+    """Yield a session for FastAPI's Depends, and close it after the request.
+
+    The with block calls close when the request finishes: the transaction
+    ends and the connection goes back to the pool.
+    """
+    with Session(engine) as session:
+        yield session
