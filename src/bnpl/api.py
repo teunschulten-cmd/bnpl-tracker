@@ -21,6 +21,7 @@ MODULE_ROUTERS = (
     "bnpl.providers.router",
     "bnpl.reminders.router",
     "bnpl.fees.router",
+    "bnpl.overview.router",
 )
 
 
