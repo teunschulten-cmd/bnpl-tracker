@@ -17,7 +17,7 @@ class ProviderRow(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
-    installments: Mapped[int] = mapped_column(Integer)
+    instalments: Mapped[int] = mapped_column(Integer)
     interval_days: Mapped[int] = mapped_column(Integer)
 
     late_fee_rule: Mapped[str] = mapped_column(String(200))

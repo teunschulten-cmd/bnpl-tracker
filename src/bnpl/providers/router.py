@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -21,10 +21,10 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 class ProviderIn(BaseModel):
     name: str
-    installments: int
-    interval_days: int
+    instalments: int = Field(ge=1)
+    interval_days: int = Field(ge=1)
     late_fee_rule: str
-    fixed_fee: Decimal
+    fixed_fee: Decimal = Field(ge=0, decimal_places=2)
 
 
 @router.post("/", status_code=201)
@@ -32,7 +32,7 @@ def create_provider(body: ProviderIn, session: SessionDep):
     
     provider = ProviderRow(
         name=body.name,
-        installments=body.installments,
+        instalments=body.instalments,
         interval_days=body.interval_days,
         late_fee_rule=body.late_fee_rule,
         fixed_fee=body.fixed_fee,
@@ -54,7 +54,7 @@ def list_providers(session: SessionDep):
         {
             "id": provider.id,
             "name": provider.name,
-            "installments": provider.installments,
+            "instalments": provider.instalments,
             "interval_days": provider.interval_days,
             "late_fee_rule": provider.late_fee_rule,
             "fixed_fee": str(provider.fixed_fee),
