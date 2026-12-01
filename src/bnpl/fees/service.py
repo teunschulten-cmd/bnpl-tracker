@@ -1,0 +1,57 @@
+"""Late fee rules. Owner: Adrián Bernal."""
+
+from datetime import date, timedelta
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from bnpl.fees.tables import LateFeeRow
+from bnpl.purchases.tables import PurchaseRow
+from bnpl.schedule.tables import PaymentRow
+
+LATE_FEE = Decimal("5.00")  # fixed for now, later it comes from providers
+
+
+def charge_late_fee(
+    session: Session, purchase_id: int, instalment_number: int, checked_on: date
+) -> LateFeeRow:
+    purchase = session.get(PurchaseRow, purchase_id)
+    if purchase is None:
+        raise ValueError(f"there is no purchase {purchase_id}")
+    if not 1 <= instalment_number <= purchase.instalment_count:
+        raise ValueError(f"there is no instalment {instalment_number}")
+
+    due = purchase.first_due + timedelta(
+        days=purchase.interval_days * (instalment_number - 1)
+    )
+    payment = session.scalars(
+        select(PaymentRow).filter_by(
+            purchase_id=purchase_id, instalment_number=instalment_number
+        )
+    ).first()
+    # if it was paid, count the days until it was paid; if not, until checked_on
+    last_day = payment.paid_on if payment else checked_on
+    days_late = (last_day - due).days
+    if days_late <= 0:
+        raise ValueError("this instalment is not late")
+
+    fee = LateFeeRow(
+        purchase_id=purchase_id,
+        instalment_number=instalment_number,
+        days_late=days_late,
+        amount=LATE_FEE,
+        checked_on=checked_on,
+    )
+    session.add(fee)
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise ValueError("this instalment already has a late fee") from None
+    return fee
+
+
+def list_late_fees(session: Session) -> list[LateFeeRow]:
+    return list(session.scalars(select(LateFeeRow).order_by(LateFeeRow.id)))

@@ -68,6 +68,7 @@ MODULE_TABLES = (
     "bnpl.schedule.tables",
     "bnpl.providers.tables",
     "bnpl.reminders.tables",
+    "bnpl.fees.tables",
 )
 
 
