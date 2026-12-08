@@ -96,3 +96,18 @@ How we work in one repository. These rules match the workflow already agreed in 
 - **Every pull request is reviewed.** At least one other member reads and approves the change before it is merged. The author does not approve their own work and does not merge without that review.
 - **Bring `main` in often.** While a branch is open, merge `main` into it (or rebase it onto `main`) so the branch does not drift. Merge back into `main` in small, frequent steps, not in a long-lived feature branch at the end.
 - **Do not push commits directly to `main`,** and do not change history on `main`.
+
+## Run it with Docker
+
+You need Docker Desktop running.
+
+1. Copy `.env.example` to `.env` and choose a password for the local database.
+2. Start the API and PostgreSQL:
+
+   ```
+   docker compose up --build
+   ```
+
+3. Open http://localhost:8000/docs
+
+The data lives in the `pgdata` volume, so it survives a restart. To start from an empty database, run `docker compose down -v`.
