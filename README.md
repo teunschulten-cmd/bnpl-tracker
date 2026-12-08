@@ -6,12 +6,14 @@ A Buy Now, Pay Later tracker. A purchase with a provider such as Klarna, Afterpa
 
 | Member | Module | Shared job |
 | --- | --- | --- |
-| Teun Schulten | `purchases` — record purchases and split them into instalments | Repository and project board, PR review rules |
-| Carolina Romo | `providers` — BNPL providers (Klarna, Afterpay, PayPal Pay in 3) and their rules (number of instalments, fees) | Documentation (README) and the final presentation |
-| Justin Van Vuren | `schedule` — due dates, marking instalments paid, upcoming payments | Shared data model and database (`models`, `db`) |
-| Adrián Bernal | `fees` — detect late payments and calculate late fees | Test setup and sample data |
-| Apollo Brown | `overview` — total debt per provider and per month | Ruff, shared dependencies and CI (GitHub Actions) |
-| Máximo Beras-Goico | `reminders` — alerts for instalments that are due soon or overdue | The command line that ties the modules together |
+| Teun Schulten | `purchases` — record purchases and split them into instalments | Cloud deployment (Azure) |
+| Carolina Romo | `providers` — BNPL providers (Klarna, Afterpay, PayPal Pay in 3) and their rules (number of instalments, fees) | Documentation and board |
+| Justin Van Vuren | `schedule` — due dates, marking instalments paid, upcoming payments | Database |
+| Adrián Bernal | `fees` — detect late payments and calculate late fees | Containers and configuration (Docker Compose) |
+| Apollo Brown | `overview` — total debt per provider and per month | Continuous integration |
+| Máximo Beras-Goico | `reminders` — alerts for instalments that are due soon or overdue | Frontend shell and dashboard |
+
+The shared-job column is the split agreed on 8 December 2026 for Milestone 3. Code review is not a separate shared job: every member reviews teammates' pull requests.
 
 Each member owns one module, as a package under `src/bnpl/<module>/`. The package has a docstring that names the responsibility and the owner; the owner implements the domain logic, the module's database table, the FastAPI router and, later, the page. `models` is the shared data model and `db` is the shared database (Justin Van Vuren). `cli` is the command line that will call the modules (Máximo Beras-Goico). `api` is the one FastAPI application that includes every module's router.
 
@@ -44,7 +46,7 @@ The application package is `bnpl`, under `src/bnpl/`.
 | `bnpl.api` | shared (see below) | the one FastAPI application |
 | `bnpl.cli` | Máximo Beras-Goico | the command line |
 
-`bnpl.api` is the single application the team runs. Each module adds its router there. Putting that include list in `bnpl.api` overlaps with Máximo's shared job (the interface that ties the modules together); the router of each module still belongs to that module's owner. `bnpl.db` is Justin's shared job; a minimal skeleton is only there so modules can declare their tables before the full model lands.
+`bnpl.api` is the single application the team runs. Each module adds its router there. The include list lives in `bnpl.api` so the team runs one application; the router of each module still belongs to that module's owner. `bnpl.db` is Justin Van Vuren's shared job (database); a minimal skeleton is only there so modules can declare their tables before the full model lands.
 
 ### API routes
 
