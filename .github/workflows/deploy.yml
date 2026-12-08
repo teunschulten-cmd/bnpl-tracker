@@ -1,0 +1,88 @@
+# Builds the API image and updates the Azure Container App.
+# One-time setup, secrets, and variables: docs/deployment-azure.md.
+# The root Dockerfile belongs to Adrián Bernal. This file does not add one.
+# .github/workflows/ruff.yml is the CI workflow and is left unchanged.
+name: Deploy API
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# OIDC needs a token. This workflow does not run on pull requests, so a
+# missing Azure setting cannot block module pull requests.
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-api-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy-api:
+    name: Build and update the Container App
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RESOURCE_GROUP: rg-smd-g7
+      CONTAINER_APP: ca-bnpl-api
+      IMAGE_NAME: bnpl-api
+      ACR_NAME: ${{ vars.ACR_NAME }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Require the API Dockerfile
+        run: |
+          if [ ! -f Dockerfile ]; then
+            echo "::error::The repository root has no Dockerfile. Adrián Bernal owns containers. This workflow builds that file and does not add one. See docs/deployment-azure.md."
+            exit 1
+          fi
+
+      - name: Require Azure login settings
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+        run: |
+          missing=0
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID ACR_NAME; do
+            if [ -z "${!name}" ]; then
+              echo "::error::${name} is empty. Set it in the repository secrets or variables. See docs/deployment-azure.md."
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Log in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build the API image in Azure Container Registry
+        run: |
+          az acr build \
+            --registry "$ACR_NAME" \
+            --resource-group "$RESOURCE_GROUP" \
+            --image "${IMAGE_NAME}:${GITHUB_SHA}" \
+            --file Dockerfile \
+            --platform linux/amd64 \
+            .
+
+      - name: Update the Container App
+        run: |
+          login_server=$(az acr show \
+            --name "$ACR_NAME" \
+            --resource-group "$RESOURCE_GROUP" \
+            --query loginServer \
+            --output tsv)
+          az containerapp update \
+            --name "$CONTAINER_APP" \
+            --resource-group "$RESOURCE_GROUP" \
+            --image "${login_server}/${IMAGE_NAME}:${GITHUB_SHA}"
