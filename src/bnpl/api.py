@@ -1,14 +1,19 @@
 """The FastAPI application. Each module adds its router under /api/<module>/.
 
-This is a minimal shared skeleton so the team runs one application. Including
-the routers here overlaps with Máximo Beras-Goico's shared job (the interface
-that ties the modules together). Each member still owns the router of their
-own module.
+This is the one application the team runs. Each member owns the router of
+their own module. The include list lives here so there is one process to
+deploy.
+
+CORS_ORIGINS, when set, allows browser calls from those origins. That is how
+the Azure Static Web App calls this API. When it is unset, cross-origin
+browser calls stay blocked and local use is unchanged.
 """
 
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from bnpl.db import create_tables, import_module_if_present
 
@@ -45,12 +50,31 @@ def include_module_routers(app: FastAPI) -> None:
         app.include_router(module.router)
 
 
+def browser_origins() -> list[str]:
+    """Origins from CORS_ORIGINS, a comma-separated list.
+
+    Example: `https://example.azurestaticapps.net`. When the variable is
+    unset, the list is empty and cross-origin browser calls stay blocked.
+    """
+    raw = os.environ.get("CORS_ORIGINS", "")
+    return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="BNPL tracker",
         description="Track Buy Now, Pay Later purchases, instalments and debt.",
         lifespan=lifespan,
     )
+    origins = browser_origins()
+    if origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_credentials=False,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
     include_module_routers(app)
     return app
 
