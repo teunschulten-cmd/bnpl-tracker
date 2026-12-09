@@ -135,7 +135,21 @@ az identity federated-credential create \
   --audiences "api://AzureADTokenExchange"
 ```
 
-The subject must be exactly `repo:teunschulten-cmd/bnpl-tracker:ref:refs/heads/main`. A pull request has a different subject, and this credential does not trust it. The deploy workflow does not run on pull requests for that reason. The job also runs only when the ref is `main`, so start a manual run from `main`.
+The subject must be exactly `repo:teunschulten-cmd/bnpl-tracker:ref:refs/heads/main`. A pull request has a different subject, and this credential does not trust it.
+
+GitHub now sends this repository's OIDC subject in the immutable-ID form `repo:teunschulten-cmd@336900056/bnpl-tracker@1465526715:ref:refs/heads/main`. The first deploy run on `main` failed with `AADSTS700213: No matching federated identity record found for presented assertion subject 'repo:teunschulten-cmd@336900056/bnpl-tracker@1465526715:ref:refs/heads/main'`. A second credential with that subject fixed it:
+
+```bash
+az identity federated-credential create \
+  --name github-bnpl-tracker-main-immutable \
+  --identity-name "$IDENTITY_NAME" \
+  --resource-group "$IDENTITY_RG" \
+  --issuer "https://token.actions.githubusercontent.com" \
+  --subject "repo:teunschulten-cmd@336900056/bnpl-tracker@1465526715:ref:refs/heads/main" \
+  --audiences "api://AzureADTokenExchange"
+```
+
+Both credentials exist on `smd-g7-github`. Keep both. The deploy workflow does not run on pull requests for that reason. The job also runs only when the ref is `main`, so start a manual run from `main`.
 
 ## 5. Container Registry
 
@@ -259,9 +273,11 @@ The value is stored as a Container App secret named `database-url` and exposed t
 
 On startup the app runs `Base.metadata.create_all`, so the first successful boot creates tables that are not there yet. That is the current shared skeleton. Migrations, and any move of money columns to PostgreSQL `NUMERIC`, belong to Justin. Today `bnpl.db.Money` stores every amount as an integer number of cents on every database, including this PostgreSQL server.
 
-Opening that URL needs the `psycopg` driver (psycopg 3). It is not in `pyproject.toml` yet. Shared dependencies belong to Apollo Brown. Until he adds `psycopg[binary]`, the container will start to import the PostgreSQL dialect and exit. `psycopg[binary]` ships the client library, so the image does not need extra system packages for `libpq`.
+Opening that URL needs the `psycopg` driver (psycopg 3). `psycopg[binary]` is in `pyproject.toml` (added with PR #19), so the image can open the PostgreSQL URL. `psycopg[binary]` ships the client library, so the image does not need extra system packages for `libpq`.
 
-## 7. Static Web App
+## 7. Static Web App (not used)
+
+The IE subscription has no Free Static Web Apps left. `az staticwebapp create --sku Free` returned `Sku is invalid. This subscription has too many static sites with SKU: Free.` Alberto Martín Izquierdo confirmed on 9 December that the frontend runs as a second Container App instead, `ca-bnpl-web`, in the same environment `cae-smd-g7`. See step 12. The commands below are kept for reference only.
 
 Create the Static Web App without a GitHub source. Do not pass `--source`, `--branch`, `--token` or `--login-with-github`. Passing those would attach this repository and Azure would try to add its own workflow. The frontend is not in the repository yet, and CI workflows belong to Apollo.
 
@@ -326,7 +342,7 @@ The image must:
 
 - target `linux/amd64` (the workflow passes `--platform linux/amd64`)
 - use Python 3.14, the version pinned in `.python-version`
-- install the project from `pyproject.toml` and `uv.lock`, including `psycopg` once Apollo adds it
+- install the project from `pyproject.toml` and `uv.lock`, including `psycopg`
 - listen on `0.0.0.0:8000`, because the Container App ingress targets port 8000
 - start `uvicorn bnpl.api:app --host 0.0.0.0 --port 8000`
 - leave `DATABASE_URL` unset, and not copy `.env` or `bnpl.db`
@@ -518,7 +534,7 @@ az containerapp logs show \
 | --- | --- |
 | `AADSTS70021` or subject does not match | The federated credential subject is not `repo:teunschulten-cmd/bnpl-tracker:ref:refs/heads/main`, or the workflow was started from another branch. |
 | `AuthorizationFailed` on `az acr build` or `az containerapp update` | The role assignment is missing or still propagating. Wait and re-run the workflow from the Actions tab. |
-| `No module named 'psycopg'` | Apollo has not added `psycopg[binary]` yet. The image cannot open a `postgresql+psycopg` URL until that dependency is in the lockfile and the image is rebuilt. |
+| `No module named 'psycopg'` | `psycopg[binary]` is missing from the lockfile or the image was built before it was added. Check `pyproject.toml` and `uv.lock`, then rebuild the image. |
 | Password authentication failed | `DATABASE_URL` does not match the server password. Repeat the secret update in step 10. |
 | Connection timeout to PostgreSQL | The firewall rule from `--public-access 0.0.0.0` is missing. Recreate it with the command below. |
 | Browser error about CORS | `CORS_ORIGINS` is not exactly `https://<SWA default hostname>`. No trailing slash. The Static Web App and the API are different sites, so the browser sends an `Origin` header. |
@@ -537,29 +553,64 @@ az postgres flexible-server firewall-rule create \
 
 If the log says the server closed an idle connection, that is the pool in `bnpl.db`. A later change there can pass `pool_pre_ping=True` to `create_engine`. That file is Justin's. This deployment does not edit it.
 
-## 12. Frontend, after Máximo has a build
+## 12. Frontend as a second Container App
 
-The Static Web App from step 7 is the host. Máximo owns the frontend shell and the dashboard. This repository has no frontend build yet, and this change does not add one.
+Agreed with Alberto on 9 December: no Static Web App. The frontend is the nginx image of the `web` service in Docker Compose, built in `acrsmdg7` and run as the Container App `ca-bnpl-web` in `cae-smd-g7`, with external ingress on port 80.
 
-When his build writes a directory of static files, deploy that directory. Agree the path with him. A typical path is `frontend/dist`, but only he knows the real one. The page has to call the API at `https://<FQDN>` from step 11, not at `localhost`. How the frontend reads that URL is his build setting.
+This needs two pieces that are not on `main` yet:
 
-```bash
-SWA_TOKEN=$(az staticwebapp secrets list \
-  --name "$SWA_NAME" \
-  --resource-group rg-smd-g7 \
-  --query "properties.apiKey" \
-  --output tsv)
+- Máximo Beras-Goico: the frontend itself, including `config.js` with `API_BASE`.
+- Adrián Bernal: the `web` nginx service in `compose.yaml` and its Dockerfile.
 
-npx --yes @azure/static-web-apps-cli deploy <build-output-directory> \
-  --deployment-token "$SWA_TOKEN" \
-  --env production
+When both are on `main`, the steps are below. `<web-dir>` and `<web-dockerfile>` are the paths Adrián's `web` service uses for `build.context` and `build.dockerfile`.
+
+Set `API_BASE` in `config.js` to the API URL. This is a deployment value, not a code change:
+
+```text
+https://ca-bnpl-api.greencoast-0dd9ff7a.westeurope.azurecontainerapps.io
 ```
 
-Do not commit `SWA_TOKEN`. Do not put this token in the API workflow.
+Build the image and create the app. The identity `smd-g7-github` has Contributor on `rg-smd-g7`, which is enough to push to and pull from `acrsmdg7` (legacy registry permissions).
 
-CORS is enforced by the API, not by Static Web Apps. `src/bnpl/api.py` reads `CORS_ORIGINS` when the process starts. With the value set in step 10, the browser origin of the Static Web App is allowed and credentialed cross-origin calls stay off, because the API has no cookie session. Local `uvicorn` does not set `CORS_ORIGINS`, so local use is unchanged. Several origins can be comma-separated if a preview hostname is added later.
+```bash
+az acr build --registry "$ACR_NAME" --resource-group rg-smd-g7 \
+  --image bnpl-web:bootstrap --file <web-dockerfile> --platform linux/amd64 <web-dir>
 
-After the frontend is deployed, open the Static Web App URL in a browser and confirm a request to `https://<FQDN>/api/...` succeeds. A failure that names CORS means `CORS_ORIGINS` and the address bar origin differ.
+az containerapp create \
+  --name ca-bnpl-web \
+  --resource-group rg-smd-g7 \
+  --environment cae-smd-g7 \
+  --image "${LOGIN_SERVER}/bnpl-web:bootstrap" \
+  --target-port 80 \
+  --ingress external \
+  --min-replicas 0 \
+  --max-replicas 1 \
+  --cpu 0.25 \
+  --memory 0.5Gi \
+  --user-assigned "$IDENTITY_ID" \
+  --registry-server "$LOGIN_SERVER" \
+  --registry-identity "$IDENTITY_ID"
+
+WEB_FQDN=$(az containerapp show --name ca-bnpl-web --resource-group rg-smd-g7 \
+  --query "properties.configuration.ingress.fqdn" --output tsv)
+
+az containerapp update --name ca-bnpl-api --resource-group rg-smd-g7 \
+  --set-env-vars "CORS_ORIGINS=https://${WEB_FQDN}"
+```
+
+`CORS_ORIGINS` is `https://` plus the frontend FQDN, with no trailing slash. Everywhere this guide says "Static Web App hostname", read the `ca-bnpl-web` FQDN. After that, the deploy workflow gets a second job that builds `bnpl-web:<git sha>` and updates `ca-bnpl-web`, the same way it does for the API.
+
+Open `https://<WEB_FQDN>` in a browser and confirm a request to `https://<API FQDN>/api/...` succeeds. A CORS error means `CORS_ORIGINS` and the address bar origin differ.
+
+## Current state (9 December 2026)
+
+| Resource | Name | State |
+| --- | --- | --- |
+| Container Registry | `acrsmdg7` | Basic, admin user disabled |
+| Container Apps environment | `cae-smd-g7` | Consumption |
+| API | `ca-bnpl-api` | Live at `https://ca-bnpl-api.greencoast-0dd9ff7a.westeurope.azurecontainerapps.io`, deployed by the workflow, target port 8000, registry login via `smd-g7-github` |
+| PostgreSQL | `psql-smd-g7` | Burstable B1ms, database `bnpl`, `DATABASE_URL` as Container App secret `database-url` |
+| Frontend | `ca-bnpl-web` | Not created yet, waits on the `web` service and the frontend |
 
 ## Cost
 
@@ -569,7 +620,7 @@ Check the [Azure pricing calculator](https://azure.microsoft.com/pricing/calcula
 | --- | --- | --- |
 | Container Registry Basic | Basic is the smallest registry SKU | about 5 USD per month |
 | Container Apps | Consumption, minimum 0 replicas, maximum 1, 0.25 vCPU and 0.5 GiB. Scaled to zero, compute is idle. A monthly free grant covers a small demo. | about 0 USD while idle |
-| Static Web Apps | Free plan | 0 USD |
+| Frontend Container App | Same consumption settings as the API, scale to zero | about 0 USD while idle |
 | PostgreSQL flexible server | Burstable `Standard_B1ms`, 32 GiB, no high availability, no geo-redundant backup | the part that costs money: on the order of 15 USD per month for compute, plus storage, until the server is stopped |
 | Key Vault | Skip it and use the Container Apps secret | 0 USD if you skip it |
 
@@ -586,10 +637,10 @@ Watch Cost Management for `rg-smd-g7` after the first day. When the course no lo
 
 | Owner | What this deployment needs from them |
 | --- | --- |
-| Adrián Bernal | A root `Dockerfile` (and, with it, Docker Compose and any `.dockerignore`). The workflow refuses to run the build until that file exists. |
-| Apollo Brown | `psycopg[binary]` in the shared dependencies, so the image can open `postgresql+psycopg`. CI stays in `.github/workflows/ruff.yml`. This guide does not edit that file. |
+| Adrián Bernal | The root `Dockerfile` (done) and the `web` nginx service in `compose.yaml` with its Dockerfile (still needed for the frontend). |
+| Apollo Brown | `psycopg[binary]` in the shared dependencies (done). CI stays in `.github/workflows/ruff.yml`. This guide does not edit that file. |
 | Justin Van Vuren | The database the app already uses. Tables appear through `create_all` on startup. Schema changes and PostgreSQL `NUMERIC` money columns are his. |
-| Máximo Beras-Goico | The frontend build output deployed to the Static Web App, calling the Container App URL. |
+| Máximo Beras-Goico | The frontend with `config.js` (`API_BASE`), served by the `web` nginx image as `ca-bnpl-web`. |
 | Carolina Romo | Documentation and the board. This file is the Azure runbook for Teun's shared job. |
 
 Code review is everyone's job. This change does not assign reviewers.
