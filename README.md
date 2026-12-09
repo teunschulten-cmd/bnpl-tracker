@@ -108,6 +108,6 @@ You need Docker Desktop running.
    docker compose up --build
    ```
 
-3. Open http://localhost:8000/docs
+3. Open http://localhost:8080 for the web page, or http://localhost:8000/docs for the API.
 
 The data lives in the `pgdata` volume, so it survives a restart. To start from an empty database, run `docker compose down -v`.
