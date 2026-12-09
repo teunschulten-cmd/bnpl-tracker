@@ -1,15 +1,21 @@
-"""POST and GET /api/fees/. Owner: Adrián Bernal."""
+"""Create, read, update and delete late fees under /api/fees/. Owner: Adrián Bernal."""
 
 from datetime import date
 from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from bnpl.db import get_session
-from bnpl.fees.service import charge_late_fee, list_late_fees
+from bnpl.fees.service import (
+    change_amount,
+    charge_late_fee,
+    delete_late_fee,
+    get_late_fee,
+    list_late_fees,
+)
 
 router = APIRouter(prefix="/api/fees", tags=["fees"])
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -28,6 +34,10 @@ class FeeOut(FeeIn):
     amount: Decimal
 
 
+class FeeChange(BaseModel):
+    amount: Decimal = Field(ge=0, decimal_places=2)
+
+
 @router.post("/", status_code=201)
 def create_fee(body: FeeIn, session: SessionDep) -> FeeOut:
     try:
@@ -42,3 +52,25 @@ def create_fee(body: FeeIn, session: SessionDep) -> FeeOut:
 @router.get("/")
 def list_fees(session: SessionDep) -> list[FeeOut]:
     return [FeeOut.model_validate(fee) for fee in list_late_fees(session)]
+
+
+@router.get("/{fee_id}")
+def get_fee(fee_id: int, session: SessionDep) -> FeeOut:
+    fee = get_late_fee(session, fee_id)
+    if fee is None:
+        raise HTTPException(404, f"there is no late fee {fee_id}")
+    return FeeOut.model_validate(fee)
+
+
+@router.put("/{fee_id}")
+def update_fee(fee_id: int, body: FeeChange, session: SessionDep) -> FeeOut:
+    fee = change_amount(session, fee_id, body.amount)
+    if fee is None:
+        raise HTTPException(404, f"there is no late fee {fee_id}")
+    return FeeOut.model_validate(fee)
+
+
+@router.delete("/{fee_id}", status_code=204)
+def delete_fee(fee_id: int, session: SessionDep) -> None:
+    if not delete_late_fee(session, fee_id):
+        raise HTTPException(404, f"there is no late fee {fee_id}")

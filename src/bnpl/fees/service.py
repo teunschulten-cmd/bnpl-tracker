@@ -55,3 +55,26 @@ def charge_late_fee(
 
 def list_late_fees(session: Session) -> list[LateFeeRow]:
     return list(session.scalars(select(LateFeeRow).order_by(LateFeeRow.id)))
+
+
+def get_late_fee(session: Session, fee_id: int) -> LateFeeRow | None:
+    return session.get(LateFeeRow, fee_id)
+
+
+def change_amount(session: Session, fee_id: int, amount: Decimal) -> LateFeeRow | None:
+    """Change what a fee costs, for example to reduce it or waive it (0)."""
+    fee = session.get(LateFeeRow, fee_id)
+    if fee is None:
+        return None
+    fee.amount = amount
+    session.commit()
+    return fee
+
+
+def delete_late_fee(session: Session, fee_id: int) -> bool:
+    fee = session.get(LateFeeRow, fee_id)
+    if fee is None:
+        return False
+    session.delete(fee)
+    session.commit()
+    return True
