@@ -273,7 +273,7 @@ The value is stored as a Container App secret named `database-url` and exposed t
 
 On startup the app runs `Base.metadata.create_all`, so the first successful boot creates tables that are not there yet. That is the current shared skeleton. Migrations, and any move of money columns to PostgreSQL `NUMERIC`, belong to Justin. Today `bnpl.db.Money` stores every amount as an integer number of cents on every database, including this PostgreSQL server.
 
-Opening that URL needs the `psycopg` driver (psycopg 3). It is not in `pyproject.toml` yet. Shared dependencies belong to Apollo Brown. Until he adds `psycopg[binary]`, the container will start to import the PostgreSQL dialect and exit. `psycopg[binary]` ships the client library, so the image does not need extra system packages for `libpq`.
+Opening that URL needs the `psycopg` driver (psycopg 3). `psycopg[binary]` is in `pyproject.toml` (added with PR #19), so the image can open the PostgreSQL URL. `psycopg[binary]` ships the client library, so the image does not need extra system packages for `libpq`.
 
 ## 7. Static Web App (not used)
 
@@ -342,7 +342,7 @@ The image must:
 
 - target `linux/amd64` (the workflow passes `--platform linux/amd64`)
 - use Python 3.14, the version pinned in `.python-version`
-- install the project from `pyproject.toml` and `uv.lock`, including `psycopg` once Apollo adds it
+- install the project from `pyproject.toml` and `uv.lock`, including `psycopg`
 - listen on `0.0.0.0:8000`, because the Container App ingress targets port 8000
 - start `uvicorn bnpl.api:app --host 0.0.0.0 --port 8000`
 - leave `DATABASE_URL` unset, and not copy `.env` or `bnpl.db`
@@ -534,7 +534,7 @@ az containerapp logs show \
 | --- | --- |
 | `AADSTS70021` or subject does not match | The federated credential subject is not `repo:teunschulten-cmd/bnpl-tracker:ref:refs/heads/main`, or the workflow was started from another branch. |
 | `AuthorizationFailed` on `az acr build` or `az containerapp update` | The role assignment is missing or still propagating. Wait and re-run the workflow from the Actions tab. |
-| `No module named 'psycopg'` | Apollo has not added `psycopg[binary]` yet. The image cannot open a `postgresql+psycopg` URL until that dependency is in the lockfile and the image is rebuilt. |
+| `No module named 'psycopg'` | `psycopg[binary]` is missing from the lockfile or the image was built before it was added. Check `pyproject.toml` and `uv.lock`, then rebuild the image. |
 | Password authentication failed | `DATABASE_URL` does not match the server password. Repeat the secret update in step 10. |
 | Connection timeout to PostgreSQL | The firewall rule from `--public-access 0.0.0.0` is missing. Recreate it with the command below. |
 | Browser error about CORS | `CORS_ORIGINS` is not exactly `https://<SWA default hostname>`. No trailing slash. The Static Web App and the API are different sites, so the browser sends an `Origin` header. |
