@@ -3,6 +3,7 @@ services:
     build: .
     environment:
       DATABASE_URL: postgresql+psycopg://bnpl:${POSTGRES_PASSWORD}@db:5432/bnpl
+      CORS_ORIGINS: http://localhost:8080
     ports:
       - "8000:8000"
     depends_on:
@@ -22,6 +23,15 @@ services:
       interval: 2s
       timeout: 5s
       retries: 15
+
+  web:
+    build: web
+    volumes:
+      - ./web/config.local.js:/usr/share/nginx/html/config.js:ro
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
 
 volumes:
   pgdata:
