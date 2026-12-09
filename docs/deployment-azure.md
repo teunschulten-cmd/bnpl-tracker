@@ -555,26 +555,15 @@ If the log says the server closed an idle connection, that is the pool in `bnpl.
 
 ## 12. Frontend as a second Container App
 
-Agreed with Alberto on 9 December: no Static Web App. The frontend is the nginx image of the `web` service in Docker Compose, built in `acrsmdg7` and run as the Container App `ca-bnpl-web` in `cae-smd-g7`, with external ingress on port 80.
+Agreed with Alberto on 9 December: no Static Web App. The frontend is the nginx image from `web/Dockerfile` (the `web` service in Docker Compose). It is built in `acrsmdg7` and runs as the Container App `ca-bnpl-web` in `cae-smd-g7`, with external ingress on port 80.
 
-This needs two pieces that are not on `main` yet:
+`web/config.js` is the deployment config: its `API_BASE` is the Azure API URL. `web/config.local.js` is the local version and Docker Compose mounts it over `config.js`, so the image on Azure uses `config.js` as committed.
 
-- Máximo Beras-Goico: the frontend itself, including `config.js` with `API_BASE`.
-- Adrián Bernal: the `web` nginx service in `compose.yaml` and its Dockerfile.
-
-When both are on `main`, the steps are below. `<web-dir>` and `<web-dockerfile>` are the paths Adrián's `web` service uses for `build.context` and `build.dockerfile`.
-
-Set `API_BASE` in `config.js` to the API URL. This is a deployment value, not a code change:
-
-```text
-https://ca-bnpl-api.greencoast-0dd9ff7a.westeurope.azurecontainerapps.io
-```
-
-Build the image and create the app. The identity `smd-g7-github` has Contributor on `rg-smd-g7`, which is enough to push to and pull from `acrsmdg7` (legacy registry permissions).
+One-time setup, already done on 9 December:
 
 ```bash
 az acr build --registry "$ACR_NAME" --resource-group rg-smd-g7 \
-  --image bnpl-web:bootstrap --file <web-dockerfile> --platform linux/amd64 <web-dir>
+  --image bnpl-web:bootstrap --file web/Dockerfile --platform linux/amd64 web
 
 az containerapp create \
   --name ca-bnpl-web \
@@ -595,12 +584,22 @@ WEB_FQDN=$(az containerapp show --name ca-bnpl-web --resource-group rg-smd-g7 \
   --query "properties.configuration.ingress.fqdn" --output tsv)
 
 az containerapp update --name ca-bnpl-api --resource-group rg-smd-g7 \
-  --set-env-vars "CORS_ORIGINS=https://${WEB_FQDN}"
+  --set-env-vars "CORS_ORIGINS=https://${WEB_FQDN},http://localhost:8080"
 ```
 
-`CORS_ORIGINS` is `https://` plus the frontend FQDN, with no trailing slash. Everywhere this guide says "Static Web App hostname", read the `ca-bnpl-web` FQDN. After that, the deploy workflow gets a second job that builds `bnpl-web:<git sha>` and updates `ca-bnpl-web`, the same way it does for the API.
+`CORS_ORIGINS` is a comma-separated list: the frontend's `https://` origin with no trailing slash, plus `http://localhost:8080` for the Compose frontend. Everywhere this guide says "Static Web App hostname", read the `ca-bnpl-web` FQDN.
 
-Open `https://<WEB_FQDN>` in a browser and confirm a request to `https://<API FQDN>/api/...` succeeds. A CORS error means `CORS_ORIGINS` and the address bar origin differ.
+Until a `deploy-web` job is added to `.github/workflows/deploy.yml`, redeploy the frontend by hand: run the `az acr build` above with a new tag and then `az containerapp update --name ca-bnpl-web --resource-group rg-smd-g7 --image "${LOGIN_SERVER}/bnpl-web:<tag>"`. The workflow job builds `web/` as `bnpl-web:<git sha>` and updates `ca-bnpl-web` the same way.
+
+Check it:
+
+```bash
+curl -sS -o /dev/null -w "%{http_code}\n" "https://${WEB_FQDN}/"
+curl -sS -i -X OPTIONS "https://<API FQDN>/api/purchases/" \
+  -H "Origin: https://${WEB_FQDN}" -H "Access-Control-Request-Method: POST"
+```
+
+The second command must show `access-control-allow-origin: https://<WEB_FQDN>`. A CORS error in the browser means `CORS_ORIGINS` and the address bar origin differ.
 
 ## Current state (9 December 2026)
 
@@ -610,7 +609,7 @@ Open `https://<WEB_FQDN>` in a browser and confirm a request to `https://<API FQ
 | Container Apps environment | `cae-smd-g7` | Consumption |
 | API | `ca-bnpl-api` | Live at `https://ca-bnpl-api.greencoast-0dd9ff7a.westeurope.azurecontainerapps.io`, deployed by the workflow, target port 8000, registry login via `smd-g7-github` |
 | PostgreSQL | `psql-smd-g7` | Burstable B1ms, database `bnpl`, `DATABASE_URL` as Container App secret `database-url` |
-| Frontend | `ca-bnpl-web` | Not created yet, waits on the `web` service and the frontend |
+| Frontend | `ca-bnpl-web` | Live at `https://ca-bnpl-web.greencoast-0dd9ff7a.westeurope.azurecontainerapps.io`, built from `web/Dockerfile` |
 
 ## Cost
 
@@ -637,7 +636,7 @@ Watch Cost Management for `rg-smd-g7` after the first day. When the course no lo
 
 | Owner | What this deployment needs from them |
 | --- | --- |
-| Adrián Bernal | The root `Dockerfile` (done) and the `web` nginx service in `compose.yaml` with its Dockerfile (still needed for the frontend). |
+| Adrián Bernal | The root `Dockerfile` (done) and the `web` nginx service in `compose.yaml` with its Dockerfile (done, PR #23). |
 | Apollo Brown | `psycopg[binary]` in the shared dependencies (done). CI stays in `.github/workflows/ruff.yml`. This guide does not edit that file. |
 | Justin Van Vuren | The database the app already uses. Tables appear through `create_all` on startup. Schema changes and PostgreSQL `NUMERIC` money columns are his. |
 | Máximo Beras-Goico | The frontend with `config.js` (`API_BASE`), served by the `web` nginx image as `ca-bnpl-web`. |
