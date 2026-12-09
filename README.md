@@ -111,3 +111,7 @@ You need Docker Desktop running.
 3. Open http://localhost:8000/docs
 
 The data lives in the `pgdata` volume, so it survives a restart. To start from an empty database, run `docker compose down -v`.
+
+## Use of AI
+
+I (Teun Schulten) acknowledge the use of Cursor's AI coding agent (https://cursor.com) for my part of the project: the initial project skeleton with the Ruff GitHub Actions check, the fixes for Justin's review notes on module imports and database sessions, the shared jobs update for Milestone 3, allowing browser origins through the `CORS_ORIGINS` environment variable, the GitHub Actions workflow that deploys the API to Azure Container Apps, and the Azure deployment guide. These commits appear under the name "Cursor Agent". I wrote the prompts myself, based on the milestone requirements, and reviewed and tested the changes before they were merged: the Ruff check passed on these pull requests, and after the merge I checked that the deploy workflow ran successfully and that the deployed API responded on its `/docs` endpoint on Azure Container Apps. Other team members' contributions are their own and are not covered by this note.
