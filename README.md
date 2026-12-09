@@ -27,7 +27,7 @@ This is the team's agreement for how the product is built. Follow it in every mo
 - SQLAlchemy for the shared database. The default is a local SQLite file (`bnpl.db`). The URL is `DATABASE_URL`, so it can later be a PostgreSQL database on Azure without changing the modules.
 - FastAPI for the HTTP API, run with uvicorn
 - Ruff for linting, with the rules `E`, `F`, `I`, `B`, `UP` and `SIM`
-- GitHub Actions runs `uv run ruff check` on pull requests and on pushes to `main`
+- GitHub Actions runs `uv run ruff check` and `uv run pytest` on pull requests and on pushes to `main` (see `.github/workflows/ci.yml`)
 
 ### Package names
 
@@ -83,7 +83,7 @@ uv run uvicorn bnpl.api:app --reload
 
 The API is at [http://127.0.0.1:8000](http://127.0.0.1:8000), and the interactive docs are at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs). To use another database, set `DATABASE_URL` before you start the server, for example `DATABASE_URL=sqlite:///bnpl.db`. The default is a SQLite file called `bnpl.db` in the folder where you run the command. That file is gitignored.
 
-Pull requests run `uv run ruff check` (see `.github/workflows/ruff.yml`).
+Pull requests and pushes to `main` run `uv run ruff check` and `uv run pytest` (see `.github/workflows/ci.yml`). The tests use a temporary SQLite database, so CI does not start PostgreSQL.
 
 ## Team rules
 

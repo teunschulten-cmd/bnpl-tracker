@@ -637,7 +637,7 @@ Watch Cost Management for `rg-smd-g7` after the first day. When the course no lo
 | Owner | What this deployment needs from them |
 | --- | --- |
 | Adrián Bernal | The root `Dockerfile` (done) and the `web` nginx service in `compose.yaml` with its Dockerfile (done, PR #23). |
-| Apollo Brown | `psycopg[binary]` in the shared dependencies (done). CI stays in `.github/workflows/ruff.yml`. This guide does not edit that file. |
+| Apollo Brown | `psycopg[binary]` in the shared dependencies (done). CI is in `.github/workflows/ci.yml` (Ruff and pytest). This guide does not edit that file. |
 | Justin Van Vuren | The database the app already uses. Tables appear through `create_all` on startup. Schema changes and PostgreSQL `NUMERIC` money columns are his. |
 | Máximo Beras-Goico | The frontend with `config.js` (`API_BASE`), served by the `web` nginx image as `ca-bnpl-web`. |
 | Carolina Romo | Documentation and the board. This file is the Azure runbook for Teun's shared job. |

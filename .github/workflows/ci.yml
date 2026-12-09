@@ -1,0 +1,31 @@
+# CI for the project: Ruff lints the code, then pytest runs the test suite.
+# Both run on every pull request, and again when commits land on main.
+# The tests build a temporary SQLite file, so this workflow does not start Postgres.
+# The Azure deploy stays in deploy.yml and is not part of this file.
+
+name: ci # the name GitHub shows for this workflow
+
+on: # when GitHub starts the workflow
+  pull_request: # a pull request is opened or gets new commits
+  push: # commits are pushed
+    branches: [main] # only pushes to main, not pushes to feature branches
+
+jobs: # the two checks, run at the same time on two machines
+  ruff: # lint check, the same one this repo already had
+    runs-on: ubuntu-latest # a fresh Linux machine that GitHub discards afterwards
+    steps: # what the lint check does, in order
+      - uses: actions/checkout@v4 # copy the repository onto the machine
+      - uses: astral-sh/setup-uv@v10.4.0 # install uv, the tool that runs our Python commands
+        with: # options for that install
+          python-version: "3.14" # Python 3.14, the version pinned in .python-version
+      - run: uv run ruff check # lint with the rules listed in pyproject.toml
+
+  pytest: # test check, separate so a lint failure does not hide a test failure
+    runs-on: ubuntu-latest # its own fresh Linux machine
+    steps: # what the test check does, in order
+      - uses: actions/checkout@v4 # copy the repository onto the machine
+      - uses: astral-sh/setup-uv@v10.4.0 # install uv, same as the lint check
+        with: # options for that install
+          python-version: "3.14" # the same Python version we use locally
+      - run: uv sync --group dev # install the app and the dev group, which includes pytest
+      - run: uv run pytest # run the tests in tests/. No DATABASE_URL: they use SQLite, not Postgres
