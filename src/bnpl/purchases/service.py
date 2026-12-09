@@ -14,6 +14,11 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
+from sqlalchemy import delete
+from sqlalchemy.orm import Session
+
+from bnpl.purchases.tables import PurchaseRow
+
 CENT = Decimal("0.01")
 
 
@@ -101,3 +106,43 @@ def record_purchase(
         purchase_date=purchase_date,
         instalments=instalments,
     )
+
+
+def get_stored_purchase(session: Session, purchase_id: int) -> PurchaseRow | None:
+    return session.get(PurchaseRow, purchase_id)
+
+
+def update_stored_purchase(
+    session: Session, purchase_id: int, purchase: Purchase, interval_days: int
+) -> PurchaseRow | None:
+    """Replace the stored details of a purchase with a checked `purchase`."""
+    row = session.get(PurchaseRow, purchase_id)
+    if row is None:
+        return None
+    row.merchant = purchase.merchant
+    row.provider = purchase.provider
+    row.total = purchase.total
+    row.purchase_date = purchase.purchase_date
+    row.instalment_count = len(purchase.instalments)
+    row.interval_days = interval_days
+    row.first_due = purchase.instalments[0].due_date
+    session.commit()
+    session.refresh(row)
+    return row
+
+
+def delete_stored_purchase(session: Session, purchase_id: int) -> bool:
+    """Delete a purchase and the payments, late fees and reminders about it."""
+    row = session.get(PurchaseRow, purchase_id)
+    if row is None:
+        return False
+    # Imported here: the reminders package imports this module when it loads.
+    from bnpl.fees.tables import LateFeeRow
+    from bnpl.reminders.tables import ReminderRow
+    from bnpl.schedule.tables import PaymentRow
+
+    for related in (PaymentRow, LateFeeRow, ReminderRow):
+        session.execute(delete(related).where(related.purchase_id == purchase_id))
+    session.delete(row)
+    session.commit()
+    return True
