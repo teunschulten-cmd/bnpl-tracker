@@ -1,11 +1,13 @@
-"""HTTP endpoints for purchases: create and list.
+"""HTTP endpoints for purchases: create, read, update and delete.
 
 Owner: Teun Schulten.
 
 POST /api/purchases/ records a purchase, splits it into instalments and
 writes the purchase to the database. GET /api/purchases/ lists the purchases
-already stored. Amounts in the JSON are decimal strings, for example "100.00",
-never floats.
+already stored. GET /api/purchases/{id} shows one purchase, PUT
+/api/purchases/{id} replaces its details, and DELETE /api/purchases/{id}
+removes it together with its payments, late fees and reminders. Amounts in
+the JSON are decimal strings, for example "100.00", never floats.
 """
 
 from datetime import date
@@ -18,7 +20,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from bnpl.db import get_session
-from bnpl.purchases.service import Purchase, record_purchase
+from bnpl.purchases.service import (
+    Purchase,
+    delete_stored_purchase,
+    get_stored_purchase,
+    record_purchase,
+    update_stored_purchase,
+)
 from bnpl.purchases.tables import PurchaseRow
 
 router = APIRouter(prefix="/api/purchases", tags=["purchases"])
@@ -143,3 +151,45 @@ def create_purchase(body: PurchaseIn, session: SessionDep) -> PurchaseOut:
 def list_purchases(session: SessionDep) -> list[PurchaseOut]:
     rows = session.scalars(select(PurchaseRow).order_by(PurchaseRow.id)).all()
     return [_to_out(row, _from_row(row)) for row in rows]
+
+
+@router.get("/{purchase_id}", response_model=PurchaseOut)
+def get_purchase(purchase_id: int, session: SessionDep) -> PurchaseOut:
+    row = get_stored_purchase(session, purchase_id)
+    if row is None:
+        raise HTTPException(
+            status_code=404, detail=f"there is no purchase {purchase_id}"
+        )
+    return _to_out(row, _from_row(row))
+
+
+@router.put("/{purchase_id}", response_model=PurchaseOut)
+def update_purchase(
+    purchase_id: int, body: PurchaseIn, session: SessionDep
+) -> PurchaseOut:
+    try:
+        purchase = record_purchase(
+            merchant=body.merchant,
+            provider=body.provider,
+            total=body.total,
+            purchase_date=body.purchase_date,
+            count=body.count,
+            interval_days=body.interval_days,
+            first_due=body.first_due,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    row = update_stored_purchase(session, purchase_id, purchase, body.interval_days)
+    if row is None:
+        raise HTTPException(
+            status_code=404, detail=f"there is no purchase {purchase_id}"
+        )
+    return _to_out(row, purchase)
+
+
+@router.delete("/{purchase_id}", status_code=204)
+def delete_purchase(purchase_id: int, session: SessionDep) -> None:
+    if not delete_stored_purchase(session, purchase_id):
+        raise HTTPException(
+            status_code=404, detail=f"there is no purchase {purchase_id}"
+        )
