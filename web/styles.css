@@ -1,0 +1,24 @@
+body { font-family: system-ui, sans-serif; margin: 0; color: #1d2433; background: #f5f6fa; }
+header { background: #1d2433; color: #fff; padding: 1rem 2rem; }
+header h1 { margin: 0 0 .25rem; font-size: 1.4rem; }
+#api-status { margin: 0; font-size: .85rem; opacity: .85; }
+#api-status.error { color: #ffb4b4; opacity: 1; }
+main { max-width: 1000px; margin: 0 auto; padding: 1rem 2rem 3rem; }
+section { background: #fff; border-radius: 8px; padding: 1rem 1.25rem; margin-top: 1rem; box-shadow: 0 1px 2px #0001; }
+h2 { margin-top: 0; font-size: 1.1rem; }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+caption { text-align: left; font-weight: 600; padding-bottom: .25rem; }
+th, td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid #e6e8ef; vertical-align: top; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.total { font-size: 1.1rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: .5rem; align-items: end; margin-bottom: 1rem; }
+label { display: flex; flex-direction: column; font-size: .8rem; gap: .2rem; }
+#reminder-form label { display: inline-flex; flex-direction: row; align-items: center; gap: .4rem; }
+input { font: inherit; padding: .35rem .4rem; border: 1px solid #c8ccd8; border-radius: 4px; }
+#reminder-form input { width: 4rem; }
+button { font: inherit; padding: .4rem .75rem; border: 0; border-radius: 4px; background: #3355ff; color: #fff; cursor: pointer; }
+td button { display: block; margin: 0 0 .25rem; padding: .2rem .5rem; font-size: .8rem; background: #eef1ff; color: #1d2433; }
+td button.paid { background: #e3f5e8; color: #1f6b35; cursor: default; }
+#reminder-list li.overdue { color: #b42318; }
+#reminder-list li.due_today { color: #b54708; }
+@media (max-width: 640px) { .cols { grid-template-columns: 1fr; } main { padding: 1rem; } }

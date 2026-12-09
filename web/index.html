@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BNPL tracker</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>BNPL tracker</h1>
+    <p id="api-status" role="status">Connecting to the API…</p>
+  </header>
+
+  <main>
+    <section id="overview">
+      <h2>Overview</h2>
+      <button type="button" id="snapshot-btn">Refresh debt overview</button>
+      <p class="total">Total outstanding: <strong id="total">–</strong> <span id="taken-on"></span></p>
+      <div class="cols">
+        <table><caption>By provider</caption><tbody id="by-provider"></tbody></table>
+        <table><caption>By month</caption><tbody id="by-month"></tbody></table>
+      </div>
+    </section>
+
+    <section id="reminders">
+      <h2>Reminders</h2>
+      <form id="reminder-form">
+        <label>Due within <input name="within_days" type="number" min="0" max="365" value="7"> days</label>
+        <button type="submit">Check now</button>
+      </form>
+      <ul id="reminder-list"></ul>
+    </section>
+
+    <section id="purchases">
+      <h2>Purchases</h2>
+      <form id="purchase-form" class="grid">
+        <label>Merchant <input name="merchant" required></label>
+        <label>Provider <input name="provider" list="provider-names" required></label>
+        <label>Total (€) <input name="total" inputmode="decimal" pattern="\d+(\.\d{1,2})?" placeholder="100.00" required></label>
+        <label>Purchase date <input name="purchase_date" type="date" required></label>
+        <label>Instalments <input name="count" type="number" min="1" value="3" required></label>
+        <label>Days between <input name="interval_days" type="number" min="1" value="30" required></label>
+        <button type="submit">Add purchase</button>
+      </form>
+      <datalist id="provider-names"></datalist>
+      <table>
+        <thead><tr><th>#</th><th>Merchant</th><th>Provider</th><th>Total</th><th>Instalments</th></tr></thead>
+        <tbody id="purchase-list"></tbody>
+      </table>
+    </section>
+
+    <section id="providers">
+      <h2>Providers</h2>
+      <table>
+        <thead><tr><th>Name</th><th>Instalments</th><th>Days between</th><th>Late fee</th></tr></thead>
+        <tbody id="provider-list"></tbody>
+      </table>
+    </section>
+
+    <section id="fees">
+      <h2>Late fees</h2>
+      <table>
+        <thead><tr><th>Purchase</th><th>Instalment</th><th>Days late</th><th>Amount</th></tr></thead>
+        <tbody id="fee-list"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
