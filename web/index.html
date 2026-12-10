@@ -76,6 +76,12 @@
 
     <section id="fees">
       <h2>Late fees</h2>
+        <form id="fee-form" class="grid">
+        <label>Purchase # <input name="purchase_id" type="number" min="1" required></label>
+        <label>Instalment # <input name="instalment_number" type="number" min="1" required></label>
+        <label>Checked on <input name="checked_on" type="date" required></label>
+        <button type="submit">Charge late fee</button>
+      </form>
       <table>
         <thead><tr><th>Purchase</th><th>Instalment</th><th>Days late</th><th>Amount</th></tr></thead>
         <tbody id="fee-list"></tbody>
@@ -86,5 +92,6 @@
   <script src="config.js"></script>
   <script src="app.js"></script>
   <script src="schedule.js"></script>
+  <script src="fees.js"></script>
 </body>
 </html>
