@@ -90,6 +90,9 @@ async function load() {
   fill("purchase-list", purchases.map((p) => row([
     String(p.id), p.merchant, p.provider, euro(p.total), instalmentCell(p, paid),
   ])), "No purchases yet", 5);
+  fill("payment-list", payments.map((p) => row([
+    String(p.id), String(p.purchase_id), String(p.instalment_number), euro(p.amount), p.paid_on,
+  ])), "No payments yet", 5);
   fill("provider-list", providers.map((p) => row([
     p.name, String(p.instalments), String(p.interval_days), `${euro(p.fixed_fee)} (${p.late_fee_rule})`,
   ])), "No providers yet", 4);
@@ -133,4 +136,20 @@ $("purchase-form").onsubmit = (e) => {
 };
 
 $("purchase-form").purchase_date.value = today();
+
+$("payment-form").onsubmit = (e) => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  run(async () => {
+    await api("schedule", {
+      ...f,
+      purchase_id: Number(f.purchase_id),
+      instalment_number: Number(f.instalment_number),
+    });
+    e.target.reset();
+    e.target.paid_on.value = today();
+  });
+};
+
+$("payment-form").paid_on.value = today();
 run(() => {});

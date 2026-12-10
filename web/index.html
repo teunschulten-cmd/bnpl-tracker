@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BNPL tracker</title>
   <link rel="stylesheet" href="styles.css">
+  <script src="purchases.js" defer></script>
 </head>
 <body>
   <header>
@@ -49,6 +50,21 @@
         <tbody id="purchase-list"></tbody>
       </table>
     </section>
+    
+    <section id="payments">
+      <h2>Payments</h2>
+      <form id="payment-form" class="grid">
+        <label>Purchase # <input name="purchase_id" type="number" min="1" required></label>
+        <label>Instalment <input name="instalment_number" type="number" min="1" required></label>
+        <label>Amount (€) <input name="amount" inputmode="decimal" pattern="\d+(\.\d{1,2})?" placeholder="25.00" required></label>
+        <label>Paid on <input name="paid_on" type="date" required></label>
+        <button type="submit">Record payment</button>
+      </form>
+      <table>
+        <thead><tr><th>#</th><th>Purchase</th><th>Instalment</th><th>Amount</th><th>Paid on</th></tr></thead>
+        <tbody id="payment-list"></tbody>
+      </table>
+    </section>
 
     <section id="providers">
       <h2>Providers</h2>
@@ -75,6 +91,7 @@
 
   <script src="config.js"></script>
   <script src="app.js"></script>
+  <script src="schedule.js"></script>
   <script src="fees.js"></script>
 </body>
 </html>
