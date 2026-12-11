@@ -1,6 +1,6 @@
 # Deploy the BNPL tracker to Azure
 
-Nothing in this repository has been deployed. These commands are the one-time setup Teun Schulten runs himself, with the Azure CLI (`az`) and the GitHub CLI (`gh`), on a machine where he is logged in. The workflow in `.github/workflows/deploy.yml` only builds the API image and points the Container App at it. It does not create the Azure resources, and it does not deploy the frontend.
+The product runs on Azure as two Container Apps: the API (`ca-bnpl-api`) and the web frontend (`ca-bnpl-web`, the nginx image from `web/Dockerfile`). These commands are the one-time setup Teun Schulten ran with the Azure CLI (`az`) and the GitHub CLI (`gh`). The workflow in `.github/workflows/deploy.yml` builds both images in Azure Container Registry and points both Container Apps at the new images on every push to `main`. It does not create the Azure resources.
 
 The subscription, tenant, resource group and the GitHub login identity are already decided:
 
@@ -19,9 +19,9 @@ The subscription, tenant, resource group and the GitHub login identity are alrea
 
 | Piece | Azure service | Tier used here |
 | --- | --- | --- |
-| API image | Azure Container Registry | Basic, admin user disabled |
-| FastAPI API | Azure Container Apps | Consumption, scale to zero |
-| Web frontend | Azure Static Web Apps | Free |
+| API and web images | Azure Container Registry (`acrsmdg7`) | Basic, admin user disabled |
+| FastAPI API | Azure Container Apps (`ca-bnpl-api`) | Consumption, scale to zero |
+| Web frontend (nginx) | Azure Container Apps (`ca-bnpl-web`) | Consumption, scale to zero |
 | Database | Azure Database for PostgreSQL flexible server | Burstable `Standard_B1ms`, 32 GiB |
 | Deploy login | Managed identity `smd-g7-github` plus a federated credential | No password stored in GitHub |
 | `DATABASE_URL` | Container Apps secret (Key Vault is an optional alternative) | Never committed |
@@ -35,7 +35,7 @@ Set these in the shell before the later commands. Change a name only when Azure 
 ```bash
 ACR_NAME=acrsmdg7
 PG_SERVER=psql-smd-g7
-SWA_NAME=swa-smd-g7
+SWA_NAME=swa-smd-g7   # only used by step 7, which is not used
 IDENTITY_NAME=smd-g7-github
 GITHUB_REPO=teunschulten-cmd/bnpl-tracker
 ```
@@ -279,7 +279,7 @@ Opening that URL needs the `psycopg` driver (psycopg 3). `psycopg[binary]` is in
 
 The IE subscription has no Free Static Web Apps left. `az staticwebapp create --sku Free` returned `Sku is invalid. This subscription has too many static sites with SKU: Free.` Alberto Martín Izquierdo confirmed on 9 December that the frontend runs as a second Container App instead, `ca-bnpl-web`, in the same environment `cae-smd-g7`. See step 12. The commands below are kept for reference only.
 
-Create the Static Web App without a GitHub source. Do not pass `--source`, `--branch`, `--token` or `--login-with-github`. Passing those would attach this repository and Azure would try to add its own workflow. The frontend is not in the repository yet, and CI workflows belong to Apollo.
+Create the Static Web App without a GitHub source. Do not pass `--source`, `--branch`, `--token` or `--login-with-github`. Passing those would attach this repository and Azure would try to add its own workflow. The frontend is now in the repository (`web/`), but it is not deployed this way: step 12 describes the Container App that serves it.
 
 ```bash
 az staticwebapp create \
@@ -414,7 +414,7 @@ az containerapp show \
   --output json
 ```
 
-`DATABASE_URL` must show `secretref:database-url`. `CORS_ORIGINS` must be `https://` plus the Static Web App hostname, with no trailing slash.
+`DATABASE_URL` must show `secretref:database-url`. `CORS_ORIGINS` must be `https://` plus the `ca-bnpl-web` hostname (step 12; the step 7 hostname if you use a Static Web App), with no trailing slash.
 
 Allow the GitHub identity to update this app. Scope the role to the app, not the whole subscription.
 
@@ -446,7 +446,7 @@ az containerapp update \
   --set-env-vars "DATABASE_URL=secretref:database-url" "CORS_ORIGINS=https://${SWA_HOST}"
 ```
 
-`--set-env-vars` adds or updates the named variables and leaves the others in place. Pass both anyway, so the database URL and the Static Web App origin are set together. Then run the `az containerapp show` query again and check that `DATABASE_URL` is still `secretref:database-url`.
+`--set-env-vars` adds or updates the named variables and leaves the others in place. Pass both anyway, so the database URL and the frontend origin are set together. Then run the `az containerapp show` query again and check that `DATABASE_URL` is still `secretref:database-url`.
 
 ### Optional: Key Vault instead of a direct secret
 
@@ -500,13 +500,15 @@ az containerapp update \
 
 `.github/workflows/deploy.yml` runs on every push to `main`, and when someone starts it by hand from the Actions tab on `main`.
 
-1. It stops if the root `Dockerfile` is missing.
-2. It stops if `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` or `ACR_NAME` is empty.
-3. It logs in with `azure/login@v2` and the federated credential from step 4.
-4. It runs `az acr build` and tags the image `bnpl-api:<git sha>`.
-5. It runs `az containerapp update` so `ca-bnpl-api` uses that image.
+It has two jobs that run side by side, `deploy-api` and `deploy-web`. Each job:
 
-It does not change secrets, `CORS_ORIGINS`, or the ingress port. The first runs fail until the Dockerfile is on `main`, the GitHub secret and variables exist, the registry exists, and `ca-bnpl-api` exists. Those failures show on the `main` commit. They do not run on pull requests.
+1. Stops if its Dockerfile is missing: the root `Dockerfile` for the API, `web/Dockerfile` for the frontend.
+2. Stops if `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` or `ACR_NAME` is empty.
+3. Logs in with `azure/login@v2` and the federated credential from step 4.
+4. Runs `az acr build` and tags the image `bnpl-api:<git sha>` (build context: the repository root) or `bnpl-web:<git sha>` (build context: `web/`).
+5. Runs `az containerapp update` so `ca-bnpl-api` or `ca-bnpl-web` uses that image.
+
+It does not change secrets, `CORS_ORIGINS`, or the ingress port. The first runs fail until the Dockerfiles are on `main`, the GitHub secret and variables exist, the registry exists, and both Container Apps exist. Those failures show on the `main` commit. They do not run on pull requests.
 
 After a push to `main`, give the new revision a minute if the app was scaled to zero, then:
 
@@ -537,7 +539,7 @@ az containerapp logs show \
 | `No module named 'psycopg'` | `psycopg[binary]` is missing from the lockfile or the image was built before it was added. Check `pyproject.toml` and `uv.lock`, then rebuild the image. |
 | Password authentication failed | `DATABASE_URL` does not match the server password. Repeat the secret update in step 10. |
 | Connection timeout to PostgreSQL | The firewall rule from `--public-access 0.0.0.0` is missing. Recreate it with the command below. |
-| Browser error about CORS | `CORS_ORIGINS` is not exactly `https://<SWA default hostname>`. No trailing slash. The Static Web App and the API are different sites, so the browser sends an `Origin` header. |
+| Browser error about CORS | `CORS_ORIGINS` does not contain exactly `https://<ca-bnpl-web FQDN>`. No trailing slash. The frontend and the API are different sites, so the browser sends an `Origin` header. |
 | Container exits before listening | The Dockerfile is not listening on `0.0.0.0:8000`. Ingress target port is 8000. |
 
 Firewall rule, if the server was created without `--public-access 0.0.0.0`:
@@ -589,7 +591,7 @@ az containerapp update --name ca-bnpl-api --resource-group rg-smd-g7 \
 
 `CORS_ORIGINS` is a comma-separated list: the frontend's `https://` origin with no trailing slash, plus `http://localhost:8080` for the Compose frontend. Everywhere this guide says "Static Web App hostname", read the `ca-bnpl-web` FQDN.
 
-Until a `deploy-web` job is added to `.github/workflows/deploy.yml`, redeploy the frontend by hand: run the `az acr build` above with a new tag and then `az containerapp update --name ca-bnpl-web --resource-group rg-smd-g7 --image "${LOGIN_SERVER}/bnpl-web:<tag>"`. The workflow job builds `web/` as `bnpl-web:<git sha>` and updates `ca-bnpl-web` the same way.
+The `deploy-web` job in `.github/workflows/deploy.yml` redeploys the frontend on every push to `main`: it builds `web/` as `bnpl-web:<git sha>` and updates `ca-bnpl-web` the same way as the API. To redeploy by hand, run the `az acr build` above with a new tag and then `az containerapp update --name ca-bnpl-web --resource-group rg-smd-g7 --image "${LOGIN_SERVER}/bnpl-web:<tag>"`.
 
 Check it:
 
@@ -601,27 +603,33 @@ curl -sS -i -X OPTIONS "https://<API FQDN>/api/purchases/" \
 
 The second command must show `access-control-allow-origin: https://<WEB_FQDN>`. A CORS error in the browser means `CORS_ORIGINS` and the address bar origin differ.
 
-## Current state (9 December 2026)
+## Current state (11 December 2026)
 
 | Resource | Name | State |
 | --- | --- | --- |
 | Container Registry | `acrsmdg7` | Basic, admin user disabled |
 | Container Apps environment | `cae-smd-g7` | Consumption |
-| API | `ca-bnpl-api` | Live at `https://ca-bnpl-api.greencoast-0dd9ff7a.westeurope.azurecontainerapps.io`, deployed by the workflow, target port 8000, registry login via `smd-g7-github` |
-| PostgreSQL | `psql-smd-g7` | Burstable B1ms, database `bnpl`, `DATABASE_URL` as Container App secret `database-url` |
-| Frontend | `ca-bnpl-web` | Live at `https://ca-bnpl-web.greencoast-0dd9ff7a.westeurope.azurecontainerapps.io`, built from `web/Dockerfile` |
+| API | `ca-bnpl-api` | Live at `https://ca-bnpl-api.greencoast-0dd9ff7a.westeurope.azurecontainerapps.io`, deployed by the `deploy-api` job, 0.25 vCPU, 0.5 GiB, 0 to 1 replicas, target port 8000, registry login via `smd-g7-github` |
+| PostgreSQL | `psql-smd-g7` | PostgreSQL 16, Burstable `Standard_B1ms`, 32 GiB, 7-day backups, database `bnpl`, `DATABASE_URL` as Container App secret `database-url` |
+| Frontend | `ca-bnpl-web` | Live at `https://ca-bnpl-web.greencoast-0dd9ff7a.westeurope.azurecontainerapps.io`, built from `web/Dockerfile`, 0.25 vCPU, 0.5 GiB, 0 to 1 replicas, deployed by the `deploy-web` job |
 
 ## Cost
 
-Check the [Azure pricing calculator](https://azure.microsoft.com/pricing/calculator/) for West Europe before creating the database. The figures below are public list prices in USD, rounded, so the team can see which resource matters. They are not a quote, and the IE subscription may meter them differently.
+The figures below are public list prices for West Europe in USD, read from the Azure Retail Prices API on 11 December 2026 (`https://prices.azure.com/api/retail/prices`), for the SKUs that exist in `rg-smd-g7`. A month is 730 hours, or about 30.4 days. They are not a quote, and the IE subscription may meter them differently.
 
-| Resource | What keeps it cheap | Rough list price |
-| --- | --- | --- |
-| Container Registry Basic | Basic is the smallest registry SKU | about 5 USD per month |
-| Container Apps | Consumption, minimum 0 replicas, maximum 1, 0.25 vCPU and 0.5 GiB. Scaled to zero, compute is idle. A monthly free grant covers a small demo. | about 0 USD while idle |
-| Frontend Container App | Same consumption settings as the API, scale to zero | about 0 USD while idle |
-| PostgreSQL flexible server | Burstable `Standard_B1ms`, 32 GiB, no high availability, no geo-redundant backup | the part that costs money: on the order of 15 USD per month for compute, plus storage, until the server is stopped |
-| Key Vault | Skip it and use the Container Apps secret | 0 USD if you skip it |
+| Resource | SKU | List price | Per month |
+| --- | --- | --- | --- |
+| Container Registry `acrsmdg7` | Basic | 0.1666 USD per day | about 5.07 USD |
+| PostgreSQL compute `psql-smd-g7` | Burstable `Standard_B1ms` | 0.0199 USD per hour | about 14.53 USD |
+| PostgreSQL storage | 32 GiB, premium SSD | 0.1369 USD per GiB per month | about 4.38 USD |
+| PostgreSQL backups | 7 days, locally redundant | Backup storage up to the size of the provisioned storage is included | about 0 USD |
+| Container Apps `ca-bnpl-api` and `ca-bnpl-web` | Consumption, 0.25 vCPU and 0.5 GiB each, 0 to 1 replicas | Scaled to zero, nothing is billed while idle. A small demo stays inside the monthly free grant (180,000 vCPU-seconds, 360,000 GiB-seconds, 2 million requests). | about 0 USD |
+| Container Apps environment `cae-smd-g7` | Consumption workload profile | No charge for the environment itself | 0 USD |
+| Managed identity `smd-g7-github` | | Free | 0 USD |
+| Log Analytics, Key Vault | Not created. The environment sends no logs to Log Analytics, and `DATABASE_URL` is a Container Apps secret. | | 0 USD |
+| **Total** | | | **about 24 USD per month, about 0.80 USD per day** |
+
+The invoiced cost could not be read: the account used for this check has no access to Cost Management for the subscription. Check it in the Azure portal under Cost Management for `rg-smd-g7`.
 
 The database is billed while the app is scaled to zero, because the server stays running. Stop it when the team is not using the project. Storage is still billed while it is stopped. Azure starts a stopped flexible server again after 7 days.
 
@@ -630,7 +638,7 @@ az postgres flexible-server stop --resource-group rg-smd-g7 --name "$PG_SERVER"
 az postgres flexible-server start --resource-group rg-smd-g7 --name "$PG_SERVER"
 ```
 
-Watch Cost Management for `rg-smd-g7` after the first day. When the course no longer needs these resources, delete the ones this guide created (registry, Container Apps environment, PostgreSQL server, Static Web App, and the Key Vault if you created one). Before deleting the resource group, check step 3: if `smd-g7-github` lives in `rg-smd-g7`, deleting the group deletes the identity the university may still want.
+Watch Cost Management for `rg-smd-g7`. When the course no longer needs these resources, delete the ones this guide created (registry, Container Apps environment and both Container Apps, PostgreSQL server, and the Key Vault if you created one). Before deleting the resource group, check step 3: if `smd-g7-github` lives in `rg-smd-g7`, deleting the group deletes the identity the university may still want.
 
 ## Dependencies on the rest of the team
 
@@ -639,7 +647,7 @@ Watch Cost Management for `rg-smd-g7` after the first day. When the course no lo
 | Adrián Bernal | The root `Dockerfile` (done) and the `web` nginx service in `compose.yaml` with its Dockerfile (done, PR #23). |
 | Apollo Brown | `psycopg[binary]` in the shared dependencies (done). CI is in `.github/workflows/ci.yml` (Ruff and pytest). This guide does not edit that file. |
 | Justin Van Vuren | The database the app already uses. Tables appear through `create_all` on startup. Schema changes and PostgreSQL `NUMERIC` money columns are his. |
-| Máximo Beras-Goico | The frontend with `config.js` (`API_BASE`), served by the `web` nginx image as `ca-bnpl-web`. |
+| Máximo Beras-Goico | The frontend with `config.js` (`API_BASE`), served by the `web` nginx image as `ca-bnpl-web`. The `deploy-web` job publishes it. |
 | Carolina Romo | Documentation and the board. This file is the Azure runbook for Teun's shared job. |
 
 Code review is everyone's job. This change does not assign reviewers.

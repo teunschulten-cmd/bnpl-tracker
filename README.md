@@ -111,3 +111,39 @@ You need Docker Desktop running.
 3. Open http://localhost:8080 for the web page, or http://localhost:8000/docs for the API.
 
 The data lives in the `pgdata` volume, so it survives a restart. To start from an empty database, run `docker compose down -v`.
+
+## Cloud deployment (Azure)
+
+The product runs on Azure in the resource group `rg-smd-g7` (West Europe, subscription "Azure Simple IE Instituto de Empresa, S.L."). The API and the web frontend are two separate Container Apps, each with its own public address.
+
+| | Address |
+| --- | --- |
+| Web frontend | https://ca-bnpl-web.greencoast-0dd9ff7a.westeurope.azurecontainerapps.io |
+| API | https://ca-bnpl-api.greencoast-0dd9ff7a.westeurope.azurecontainerapps.io |
+| API docs | https://ca-bnpl-api.greencoast-0dd9ff7a.westeurope.azurecontainerapps.io/docs |
+
+Both apps scale to zero when idle, so the first request after a quiet period can take about 20 to 30 seconds.
+
+### Azure resources
+
+| Resource | Name | SKU or size | Cost per month (list price) |
+| --- | --- | --- | --- |
+| Container Registry | `acrsmdg7` | Basic, admin user disabled | about 5.07 USD |
+| PostgreSQL flexible server | `psql-smd-g7` | PostgreSQL 16, Burstable `Standard_B1ms`, 32 GiB, 7-day backups, no high availability | about 18.91 USD (compute 14.53, storage 4.38) |
+| Container Apps environment | `cae-smd-g7` | Consumption | 0 USD |
+| Container App, API | `ca-bnpl-api` | 0.25 vCPU, 0.5 GiB, 0 to 1 replicas, port 8000 | about 0 USD (scaled to zero, inside the free grant) |
+| Container App, web frontend | `ca-bnpl-web` | 0.25 vCPU, 0.5 GiB, 0 to 1 replicas, port 80 (nginx) | about 0 USD (scaled to zero, inside the free grant) |
+| Managed identity | `smd-g7-github` | Used by GitHub Actions to log in, and by the Container Apps to pull images | 0 USD |
+| **Total** | | | **about 24 USD per month** |
+
+The costs are public West Europe list prices in USD, read from the Azure Retail Prices API on 11 December 2026. They are estimates, not the invoiced amount. There is no Log Analytics workspace and no Key Vault. The database is the part that costs money, and it is billed while the apps are scaled to zero.
+
+### How it is deployed
+
+- `.github/workflows/deploy.yml` runs on every push to `main` (and by hand from the Actions tab).
+- It has two jobs. `deploy-api` builds the root `Dockerfile` as `bnpl-api:<commit sha>`. `deploy-web` builds `web/Dockerfile` (the nginx image) as `bnpl-web:<commit sha>`. Both images are built in `acrsmdg7` with `az acr build`, and each job then points its Container App at the new image with `az containerapp update`.
+- GitHub logs in to Azure with OpenID Connect and the managed identity `smd-g7-github`. No password or key is stored in GitHub or in the repository. The repository has one secret (`AZURE_CLIENT_ID`) and three variables (`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `ACR_NAME`), which are identifiers, not passwords.
+- `DATABASE_URL` is a Container Apps secret on `ca-bnpl-api`. `CORS_ORIGINS` lets the browser call the API from the web frontend's address.
+- `web/config.js` holds the API address the browser calls. Docker Compose replaces it with `web/config.local.js`.
+
+The one-time setup, the checks and the troubleshooting steps are in [docs/deployment-azure.md](docs/deployment-azure.md).
