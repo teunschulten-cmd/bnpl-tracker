@@ -4,7 +4,9 @@ Owner: Justin Van Vuren.
 
 POST /api/schedule/ marks an instalment as paid, GET /api/schedule/ lists the
 payments, and GET, PUT and DELETE /api/schedule/{payment_id} read, change and
-delete one payment. Amounts in the JSON are decimal strings, never floats.
+delete one payment. GET /api/schedule/status/{purchase_id} gives the status of
+each instalment of a purchase on a day (today by default), with totals.
+Amounts in the JSON are decimal strings, never floats.
 """
 
 from datetime import date
@@ -20,6 +22,7 @@ from bnpl.schedule.service import (
     delete_payment,
     get_payment,
     list_payments,
+    purchase_status,
     record_payment,
     update_payment,
 )
@@ -46,6 +49,31 @@ class PaymentOut(PaymentIn):
     id: int
 
 
+class InstalmentStatusOut(BaseModel):
+    """One instalment and its status: "paid", "overdue" or "open"."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    number: int
+    due_date: date
+    amount: Decimal
+    status: str
+    paid_on: date | None
+
+
+class PurchaseStatusOut(BaseModel):
+    """The instalments of a purchase on a day, with the totals."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    purchase_id: int
+    on: date
+    instalments: list[InstalmentStatusOut]
+    paid: Decimal
+    overdue: Decimal
+    outstanding: Decimal
+
+
 @router.post("/", status_code=201, response_model=PaymentOut)
 def create_payment(body: PaymentIn, session: SessionDep) -> PaymentOut:
     try:
@@ -64,6 +92,17 @@ def create_payment(body: PaymentIn, session: SessionDep) -> PaymentOut:
 @router.get("/", response_model=list[PaymentOut])
 def list_all_payments(session: SessionDep) -> list[PaymentOut]:
     return [PaymentOut.model_validate(row) for row in list_payments(session)]
+
+
+@router.get("/status/{purchase_id}", response_model=PurchaseStatusOut)
+def get_purchase_status(
+    purchase_id: int, session: SessionDep, on: date | None = None
+) -> PurchaseStatusOut:
+    try:
+        status = purchase_status(session, purchase_id, on or date.today())
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    return PurchaseStatusOut.model_validate(status)
 
 
 @router.get("/{payment_id}", response_model=PaymentOut)
