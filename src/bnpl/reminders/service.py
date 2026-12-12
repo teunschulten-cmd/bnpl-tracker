@@ -3,8 +3,9 @@
 Owner: Máximo Beras-Goico.
 
 `find_reminders` is pure: it takes purchases, the instalments already paid
-and a day, and returns the reminders for that day. `create_reminders` and
-`list_reminders` read and write the database.
+and a day, and returns the reminders for that day. The other functions read
+and write the database: create, list, get, update (move a reminder to another
+day and work out its status again) and delete.
 """
 
 from collections.abc import Iterable, Mapping
@@ -178,3 +179,68 @@ def list_reminders(session: Session) -> list[ReminderRow]:
         ReminderRow.reminded_on, ReminderRow.due_date, ReminderRow.id
     )
     return list(session.scalars(query))
+
+
+def get_reminder(session: Session, reminder_id: int) -> ReminderRow | None:
+    """One stored reminder, or None if there is no reminder with that id."""
+    return session.get(ReminderRow, reminder_id)
+
+
+def update_reminder(
+    session: Session, reminder_id: int, reminded_on: date
+) -> ReminderRow | None:
+    """Moves a reminder to `reminded_on` and works out its status again.
+
+    Returns None if there is no reminder with that id. Raises ValueError if the
+    instalment is paid by now, or if it already has a reminder on that day.
+    """
+    row = session.get(ReminderRow, reminder_id)
+    if row is None:
+        return None
+    clash = session.scalar(
+        select(ReminderRow.id).where(
+            ReminderRow.purchase_id == row.purchase_id,
+            ReminderRow.instalment_number == row.instalment_number,
+            ReminderRow.reminded_on == reminded_on,
+            ReminderRow.id != reminder_id,
+        )
+    )
+    if clash is not None:
+        raise ValueError(
+            f"instalment {row.instalment_number} of purchase {row.purchase_id} "
+            f"already has a reminder on {reminded_on} (reminder {clash})"
+        )
+    paid = session.scalar(
+        select(PaymentRow.id).where(
+            PaymentRow.purchase_id == row.purchase_id,
+            PaymentRow.instalment_number == row.instalment_number,
+        )
+    )
+    if paid is not None:
+        raise ValueError(
+            f"instalment {row.instalment_number} of purchase {row.purchase_id} "
+            "is already paid"
+        )
+    purchase = _purchase_from_row(session.get(PurchaseRow, row.purchase_id))
+    # A window that reaches the due date, so a due-soon instalment is found too.
+    window = max((row.due_date - reminded_on).days, 0)
+    [found] = [
+        r
+        for r in find_reminders({row.purchase_id: purchase}, [], reminded_on, window)
+        if r.instalment_number == row.instalment_number
+    ]
+    row.reminded_on = reminded_on
+    row.status, row.days, row.message = found.status, found.days, found.message
+    session.commit()
+    session.refresh(row)
+    return row
+
+
+def delete_reminder(session: Session, reminder_id: int) -> bool:
+    """Deletes a reminder. Returns False if there is no reminder with that id."""
+    row = session.get(ReminderRow, reminder_id)
+    if row is None:
+        return False
+    session.delete(row)
+    session.commit()
+    return True

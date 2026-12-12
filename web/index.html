@@ -11,10 +11,19 @@
   <header>
     <h1>BNPL tracker</h1>
     <p id="api-status" role="status">Connecting to the API…</p>
+    <nav>
+      <a href="#dashboard">Dashboard</a>
+      <a href="#purchases">Purchases</a>
+      <a href="#payments">Payments</a>
+      <a href="#providers">Providers</a>
+      <a href="#reminders">Reminders</a>
+      <a href="#fees">Late fees</a>
+      <a href="#overview">Overview</a>
+    </nav>
   </header>
 
   <main>
-    <section id="overview">
+    <section id="overview" data-views="dashboard overview">
       <h2>Overview</h2>
       <button type="button" id="snapshot-btn">Refresh debt overview</button>
       <p class="total">Total outstanding: <strong id="total">–</strong> <span id="taken-on"></span></p>
@@ -24,16 +33,25 @@
       </div>
     </section>
 
-    <section id="reminders">
+    <section id="reminder-summary" data-views="dashboard">
+      <h2>Latest reminders</h2>
+      <ul id="reminder-list"></ul>
+      <a href="#reminders">All reminders →</a>
+    </section>
+
+    <section id="reminders" data-views="reminders">
       <h2>Reminders</h2>
       <form id="reminder-form">
         <label>Due within <input name="within_days" type="number" min="0" max="365" value="7"> days</label>
         <button type="submit">Check now</button>
       </form>
-      <ul id="reminder-list"></ul>
+      <table>
+        <thead><tr><th>#</th><th>Message</th><th>Status</th><th>Reminded on</th><th>Actions</th></tr></thead>
+        <tbody id="reminder-table"></tbody>
+      </table>
     </section>
 
-    <section id="purchases">
+    <section id="purchases" data-views="purchases">
       <h2>Purchases</h2>
       <form id="purchase-form" class="grid">
         <label>Merchant <input name="merchant" required></label>
@@ -51,7 +69,7 @@
       </table>
     </section>
     
-    <section id="payments">
+    <section id="payments" data-views="payments">
       <h2>Payments</h2>
       <form id="payment-form" class="grid">
         <label>Purchase # <input name="purchase_id" type="number" min="1" required></label>
@@ -66,7 +84,7 @@
       </table>
     </section>
 
-    <section id="providers">
+    <section id="providers" data-views="providers">
       <h2>Providers</h2>
       <table>
         <thead><tr><th>Name</th><th>Instalments</th><th>Days between</th><th>Late fee</th></tr></thead>
@@ -74,7 +92,7 @@
       </table>
     </section>
 
-    <section id="fees">
+    <section id="fees" data-views="fees">
       <h2>Late fees</h2>
         <form id="fee-form" class="grid">
         <label>Purchase # <input name="purchase_id" type="number" min="1" required></label>

@@ -3,6 +3,7 @@ from decimal import Decimal
 from typing import get_args
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import create_engine
 
 import bnpl.db as db
@@ -19,9 +20,13 @@ from bnpl.reminders import (
 )
 from bnpl.reminders.router import (
     ReminderCheckIn,
+    ReminderUpdateIn,
     SessionDep,
     create_reminders_for_day,
+    delete_one_reminder,
+    get_one_reminder,
     list_all_reminders,
+    update_one_reminder,
 )
 from bnpl.schedule.router import PaymentIn, create_payment
 
@@ -185,3 +190,95 @@ def test_post_writes_reminders_from_purchases_and_payments(temp_engine):
 def test_post_with_no_purchases_writes_nothing(temp_engine):
     assert _call(create_reminders_for_day, ReminderCheckIn()) == []
     assert _call(list_all_reminders) == []
+
+
+def _zalando_with_reminder():
+    """Zalando with instalment 1 paid, and one due-soon reminder on 2026-12-22."""
+    _call(
+        create_purchase,
+        PurchaseIn(
+            merchant="Zalando",
+            provider="Klarna",
+            total=Decimal("100.00"),
+            purchase_date=date(2026, 11, 25),
+            count=3,
+            interval_days=30,
+        ),
+    )
+    _call(
+        create_payment,
+        PaymentIn(
+            purchase_id=1,
+            instalment_number=1,
+            amount=Decimal("33.34"),
+            paid_on=date(2026, 11, 25),
+        ),
+    )
+    check = ReminderCheckIn(today=date(2026, 12, 22), within_days=7)
+    return _call(create_reminders_for_day, check)[0]
+
+
+def test_get_one_reminder(temp_engine):
+    created = _zalando_with_reminder()
+    assert _call(get_one_reminder, created.id) == created
+
+
+def test_put_moves_a_reminder_and_works_out_its_status_again(temp_engine):
+    created = _zalando_with_reminder()
+    body = ReminderUpdateIn(reminded_on=date(2026, 12, 27))
+    moved = _call(update_one_reminder, created.id, body)
+    assert (moved.id, moved.reminded_on, moved.status, moved.days) == (
+        created.id,
+        date(2026, 12, 27),
+        OVERDUE,
+        2,
+    )
+    assert moved.message.endswith("is 2 days overdue (it was due on 2026-12-25).")
+    assert _call(get_one_reminder, created.id) == moved
+
+
+def test_put_refuses_a_day_that_already_has_a_reminder(temp_engine):
+    created = _zalando_with_reminder()
+    later = ReminderCheckIn(today=date(2026, 12, 27), within_days=7)
+    _call(create_reminders_for_day, later)
+    body = ReminderUpdateIn(reminded_on=date(2026, 12, 27))
+    with pytest.raises(HTTPException) as error:
+        _call(update_one_reminder, created.id, body)
+    assert error.value.status_code == 400
+
+
+def test_put_refuses_an_instalment_that_is_paid_by_now(temp_engine):
+    created = _zalando_with_reminder()
+    _call(
+        create_payment,
+        PaymentIn(
+            purchase_id=1,
+            instalment_number=2,
+            amount=Decimal("33.33"),
+            paid_on=date(2026, 12, 23),
+        ),
+    )
+    body = ReminderUpdateIn(reminded_on=date(2026, 12, 24))
+    with pytest.raises(HTTPException) as error:
+        _call(update_one_reminder, created.id, body)
+    assert error.value.status_code == 400
+
+
+def test_delete_removes_a_reminder(temp_engine):
+    created = _zalando_with_reminder()
+    _call(delete_one_reminder, created.id)
+    assert _call(list_all_reminders) == []
+
+
+@pytest.mark.parametrize(
+    ("route", "args"),
+    [
+        (get_one_reminder, ()),
+        (update_one_reminder, (ReminderUpdateIn(reminded_on=date(2026, 12, 1)),)),
+        (delete_one_reminder, ()),
+    ],
+)
+def test_a_missing_reminder_is_404(temp_engine, route, args):
+    with pytest.raises(HTTPException) as error:
+        _call(route, 99, *args)
+    assert error.value.status_code == 404
