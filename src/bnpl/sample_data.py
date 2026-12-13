@@ -85,9 +85,16 @@ def call(api: str, method: str, path: str, body: dict | None = None):
 
 
 def add_providers(api: str) -> int:
+    """Posts the sample providers whose name isn't there yet (case ignored)."""
+    existing = {p["name"].casefold() for p in call(api, "GET", "/api/providers/")}
+    added = 0
     for provider in PROVIDERS:
+        if provider["name"].casefold() in existing:
+            print(f"Provider {provider['name']} already exists: skipped.")
+            continue
         call(api, "POST", "/api/providers/", provider)
-    return len(PROVIDERS)
+        added += 1
+    return added
 
 
 def add_purchases(api: str, today: date) -> list[tuple[dict, int]]:
