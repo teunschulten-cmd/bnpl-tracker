@@ -375,6 +375,13 @@ az containerapp env create \
   --logs-destination none
 ```
 
+The frontend is the Container App `ca-bnpl-web` (step 12), not a Static Web App, so `CORS_ORIGINS` uses the `ca-bnpl-web` hostname. Read it before the commands below. If `ca-bnpl-web` does not exist yet, create it in step 12 first and then run this step, or leave `CORS_ORIGINS` out of the commands and set it with the `az containerapp update` in step 12.
+
+```bash
+WEB_FQDN=$(az containerapp show --name ca-bnpl-web --resource-group rg-smd-g7 \
+  --query "properties.configuration.ingress.fqdn" --output tsv)
+```
+
 Create the app only after `bnpl-api:bootstrap` exists. The identity must already have `AcrPush` on the registry (step 5), because that includes pull. Wait a minute after the role assignment before this command if you have just created it.
 
 The secret argument is one quoted `name=value` pair. The CLI splits on the first `=` only, so the `=` inside `sslmode=require` stays in the value. A comma in that value is reserved for a Key Vault reference. The generated password has no comma. Keep it that way for a direct secret.
@@ -401,7 +408,7 @@ az containerapp create \
   --registry-server "$LOGIN_SERVER" \
   --registry-identity "$IDENTITY_ID" \
   --secrets "database-url=${DATABASE_URL}" \
-  --env-vars "DATABASE_URL=secretref:database-url" "CORS_ORIGINS=https://${SWA_HOST}"
+  --env-vars "DATABASE_URL=secretref:database-url" "CORS_ORIGINS=https://${WEB_FQDN},http://localhost:8080"
 ```
 
 Confirm the URL is a secret reference and not the password in plain text in the environment list:
@@ -443,7 +450,7 @@ az containerapp secret set \
 az containerapp update \
   --name ca-bnpl-api \
   --resource-group rg-smd-g7 \
-  --set-env-vars "DATABASE_URL=secretref:database-url" "CORS_ORIGINS=https://${SWA_HOST}"
+  --set-env-vars "DATABASE_URL=secretref:database-url" "CORS_ORIGINS=https://${WEB_FQDN},http://localhost:8080"
 ```
 
 `--set-env-vars` adds or updates the named variables and leaves the others in place. Pass both anyway, so the database URL and the frontend origin are set together. Then run the `az containerapp show` query again and check that `DATABASE_URL` is still `secretref:database-url`.
@@ -491,7 +498,7 @@ az containerapp secret set \
 az containerapp update \
   --name ca-bnpl-api \
   --resource-group rg-smd-g7 \
-  --set-env-vars "DATABASE_URL=secretref:database-url" "CORS_ORIGINS=https://${SWA_HOST}"
+  --set-env-vars "DATABASE_URL=secretref:database-url" "CORS_ORIGINS=https://${WEB_FQDN},http://localhost:8080"
 ```
 
 `identityref` is the full resource id of `smd-g7-github`, the same identity already attached to the app with `--user-assigned`. The app reads the secret as the variable `DATABASE_URL`. The GitHub workflow still does not receive the value.
