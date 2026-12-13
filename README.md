@@ -147,3 +147,79 @@ The costs are public West Europe list prices in USD, read from the Azure Retail 
 - `web/config.js` holds the API address the browser calls. Docker Compose replaces it with `web/config.local.js`.
 
 The one-time setup, the checks and the troubleshooting steps are in [docs/deployment-azure.md](docs/deployment-azure.md).
+
+
+
+## System Architecture
+
+The BNPL Tracker uses a modular architecture with a web frontend, a shared FastAPI backend, and a PostgreSQL database hosted on Azure.
+
+```mermaid
+flowchart TD
+    A["User / Browser"]
+    B["Web Frontend - nginx"]
+    C["FastAPI Backend"]
+    D["Purchases"]
+    E["Providers"]
+    F["Schedule"]
+    G["Fees"]
+    H["Overview"]
+    I["Reminders"]
+    J["Shared SQLAlchemy Database Layer"]
+    K[("Azure PostgreSQL")]
+
+    A --> B
+    B -->|HTTP API requests| C
+    C --> D
+    C --> E
+    C --> F
+    C --> G
+    C --> H
+    C --> I
+    D --> J
+    E --> J
+    F --> J
+    G --> J
+    H --> J
+    I --> J
+    J --> K
+```
+
+### Architecture Overview
+
+- **Frontend:** A web interface served by nginx in an Azure Container App.
+- **Backend:** A FastAPI application exposing endpoints for six independent modules.
+- **Database:** SQLAlchemy manages database connections, using SQLite locally and PostgreSQL on Azure.
+- **Deployment:** GitHub Actions builds and deploys the frontend and backend container images through Azure Container Registry.
+- **CI:** GitHub Actions runs Ruff and pytest to validate code changes.
+
+
+
+## AI Usage Disclosure — Milestone 4
+
+The team used AI tools to support learning, implementation, debugging, testing, and documentation. Each member reviewed and validated their own work before committing changes to the repository.
+
+### Teun Schulten — Purchases / Azure
+
+Used ChatGPT to help deploy the application to Azure and write the deployment guide. Worked through the deployment step by step using separate prompts and verified the results by running and testing the output after each step.
+
+### Carolina Romo — Providers / Documentation
+
+Used ChatGPT as a step-by-step guide to understand and implement the providers module, including FastAPI endpoints, SQLAlchemy database operations, CRUD functionality, plan-duration calculations, and automated tests. Also used it to understand Git commands, resolve Ruff errors, and prepare documentation and pull request descriptions. Reviewed the code and tested the endpoints in Swagger UI, ran Ruff and pytest, and made the commits and repository changes herself.
+
+### Justin Van Vuren — Schedule / Database
+
+Used Claude (Anthropic) as a step-by-step guide for the schedule module and shared database. It helped explain FastAPI, SQLAlchemy, PostgreSQL, Docker Compose, and CORS; draft endpoints, service functions, frontend sections, and tests; troubleshoot Ruff, CI, Docker, and PostgreSQL errors; and word pull request descriptions. Reviewed, ran, and tested the generated code himself and made all commits and repository changes.
+
+### Adrián Bernal — Fees / Docker
+
+Used Claude to understand Docker and Docker Compose, implement fees CRUD functionality and the fees frontend page, and assist with writing code. Ran and tested the implementation himself before opening pull requests.
+
+### Apollo Brown — Overview / CI
+
+Used an AI assistant to help write code and tests for the overview module and continuous integration. Reviewed and executed the generated code and tests himself.
+
+### Máximo Beras-Goico — Reminders / Frontend
+
+Used Claude as a coding assistant to help build the frontend pages and navigation, implement reminders CRUD endpoint tests, and review pull requests. Checked and tested the generated work himself before opening pull requests.
+
