@@ -63,6 +63,68 @@ function renderReminders(reminders) {
   if (!reminders.length) list.textContent = "No reminders.";
 }
 
+// PUT or DELETE on /api/<path>/<id>. api() only does GET and POST on a list.
+async function send(path, id, method, body) {
+  const res = await fetch(`${API}/api/${path}/${id}`, body === undefined ? { method } : {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(typeof data?.detail === "string" ? data.detail : `HTTP ${res.status}`);
+  return data;
+}
+
+// Each reminder row: move it to another day (the API works out its status
+// again) or delete it.
+function reminderActions(r) {
+  const day = document.createElement("input");
+  day.type = "date";
+  day.value = r.reminded_on;
+  day.setAttribute("aria-label", `New day for reminder ${r.id}`);
+
+  const move = document.createElement("button");
+  move.type = "button";
+  move.textContent = "Move";
+  move.onclick = () => run(() => send("reminders", r.id, "PUT", { reminded_on: day.value }));
+
+  const del = document.createElement("button");
+  del.type = "button";
+  del.textContent = "Delete";
+  del.onclick = () => {
+    if (confirm(`Delete reminder ${r.id}?`)) run(() => send("reminders", r.id, "DELETE"));
+  };
+
+  const wrap = document.createElement("div");
+  wrap.className = "actions";
+  wrap.append(day, move, del);
+  return wrap;
+}
+
+function renderReminderTable(reminders) {
+  fill("reminder-table", reminders.map((r) => {
+    const tr = row([String(r.id), r.message, r.status.replace("_", " "), r.reminded_on, reminderActions(r)]);
+    tr.className = r.status;
+    return tr;
+  }), "No reminders yet. Use Check now.", 5);
+}
+
+// One page per module, plus the dashboard. The hash picks the page, so the
+// back button and links like #reminders work.
+function showView() {
+  const view = location.hash.slice(1) || "dashboard";
+  for (const section of document.querySelectorAll("section[data-views]")) {
+    section.hidden = !section.dataset.views.split(" ").includes(view);
+  }
+  for (const link of document.querySelectorAll("nav a")) {
+    link.toggleAttribute("aria-current", link.hash === `#${view}`);
+  }
+}
+
+window.addEventListener("hashchange", showView);
+showView();
+
 function instalmentCell(purchase, paid) {
   const wrap = document.createElement("div");
   for (const i of purchase.instalments) {
@@ -100,7 +162,8 @@ async function load() {
     String(f.purchase_id), String(f.instalment_number), String(f.days_late), euro(f.amount),
   ])), "No late fees", 4);
   $("provider-names").replaceChildren(...providers.map((p) => new Option(p.name)));
-  renderReminders(reminders.slice(-20).reverse());
+  renderReminders(reminders.slice(-5).reverse());
+  renderReminderTable(reminders);
   renderSnapshot(snapshots.at(-1));
 
   $("api-status").textContent = `Connected to ${API}`;
