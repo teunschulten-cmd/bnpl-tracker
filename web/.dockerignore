@@ -1,0 +1,5 @@
+# Files that should not end up in the nginx image on Azure.
+# config.local.js is only for docker compose on our laptops.
+Dockerfile
+.dockerignore
+config.local.js
