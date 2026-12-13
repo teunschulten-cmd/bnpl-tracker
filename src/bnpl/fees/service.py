@@ -3,15 +3,25 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from bnpl.fees.tables import LateFeeRow
+from bnpl.providers.tables import ProviderRow
 from bnpl.purchases.tables import PurchaseRow
 from bnpl.schedule.tables import PaymentRow
 
-LATE_FEE = Decimal("5.00")  # fixed for now, later it comes from providers
+
+def fee_for(session: Session, provider_name: str) -> Decimal:
+    """What this provider charges for a late instalment."""
+    # lower() so "Klarna" and "klarna" count as the same provider
+    same_name = func.lower(ProviderRow.name) == provider_name.lower()
+    provider = session.scalars(select(ProviderRow).where(same_name)).first()
+    if provider is None:
+        # better an error than a made-up amount in someone's debt
+        raise ValueError(f"add the provider {provider_name} first")
+    return provider.fixed_fee
 
 
 def charge_late_fee(
@@ -41,7 +51,7 @@ def charge_late_fee(
         purchase_id=purchase_id,
         instalment_number=instalment_number,
         days_late=days_late,
-        amount=LATE_FEE,
+        amount=fee_for(session, purchase.provider),
         checked_on=checked_on,
     )
     session.add(fee)
