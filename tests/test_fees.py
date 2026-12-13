@@ -21,6 +21,15 @@ ZARA = {
     "first_due": "2026-12-01",
 }
 
+# Klarna charges 7.50 for each late instalment
+KLARNA = {
+    "name": "Klarna",
+    "instalments": 3,
+    "interval_days": 30,
+    "late_fee_rule": "7.50 for each late instalment",
+    "fixed_fee": "7.50",
+}
+
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
@@ -28,6 +37,7 @@ def client(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
     monkeypatch.setattr(db, "engine", engine)
     with TestClient(create_app()) as client:
+        client.post("/api/providers/", json=KLARNA)
         client.post("/api/purchases/", json=ZARA)
         yield client
     engine.dispose()
@@ -49,7 +59,14 @@ def charge(purchase, instalment, day):
 def test_late_fee(client):
     fee = charge(1, 1, date(2026, 12, 8))
     assert fee.days_late == 7
-    assert fee.amount == Decimal("5.00")
+    assert fee.amount == Decimal("7.50")  # what Klarna charges
+
+
+def test_provider_not_added(client):
+    # bought with Scalapay, but Scalapay isn't in the providers list
+    client.post("/api/purchases/", json={**ZARA, "provider": "Scalapay"})
+    with pytest.raises(ValueError, match="Scalapay"):
+        charge(2, 1, date(2026, 12, 8))
 
 
 def test_not_late_yet(client):
@@ -84,7 +101,7 @@ def test_instalment_does_not_exist(client):
 def test_post_fee(client):
     response = add_fee(client)
     assert response.status_code == 201
-    assert response.json()["amount"] == "5.00"
+    assert response.json()["amount"] == "7.50"
 
 
 def test_post_fee_not_late(client):
